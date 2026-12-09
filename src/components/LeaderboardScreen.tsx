@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Trophy, Star, Share2, Medal } from 'lucide-react';
+import { Trophy, Star, Share2, Medal, Cloud, CloudOff } from 'lucide-react';
 import { getT } from '../i18n';
 import { getTopScores, shareScore, shareGame, LeaderboardEntry } from '../data/leaderboard';
+import { fetchLeaderboard, getPlayerId, type LeaderboardRow } from '../api/client';
 
 interface LeaderboardScreenProps {
   currentScore: number;
@@ -11,9 +12,66 @@ interface LeaderboardScreenProps {
   language?: string;
 }
 
-export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentScore, currentLevel, currentStars, language = 'en' }) => {
+type Row = {
+  id: string;
+  playerName: string;
+  score: number;
+  level: number;
+  stars: number;
+  isMe?: boolean;
+};
+
+export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
+  currentScore,
+  currentLevel,
+  currentStars,
+  language = 'en',
+}) => {
   const t = getT(language);
-  const topScores = getTopScores(10);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      const remote = await fetchLeaderboard(10);
+      if (cancelled) return;
+
+      if (remote && remote.length > 0) {
+        setOnline(true);
+        const myId = getPlayerId();
+        setRows(
+          remote.map((r: LeaderboardRow) => ({
+            id: String(r.id),
+            playerName: r.player_name,
+            score: r.score,
+            level: r.level,
+            stars: r.stars,
+            isMe: r.player_id === myId,
+          }))
+        );
+      } else {
+        // Sunucuya ulaşılamadıysa veya boşsa yerel kayıtları kullan
+        setOnline(remote !== null);
+        const local: Row[] = getTopScores(10).map((e: LeaderboardEntry) => ({
+          id: e.id,
+          playerName: e.playerName,
+          score: e.score,
+          level: e.level,
+          stars: e.stars,
+        }));
+        setRows(local);
+      }
+      setLoading(false);
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="flex-1 w-full p-4 pb-24 overflow-y-auto">
@@ -29,6 +87,27 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentSco
           </div>
           <h1 className="text-2xl font-bold text-[#FFD700]">{t.leaderboard || 'Leaderboard'}</h1>
           <p className="text-sm text-[#FDF4FF]/60">{t.bestScores || 'Best Scores'}</p>
+
+          {/* Global / Local durum rozeti */}
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/5 px-3 py-1 text-[11px] text-[#FDF4FF]/60">
+            {online === null || loading ? (
+              <span>...</span>
+            ) : online ? (
+              <>
+                <Cloud size={13} className="text-[#4ADE80]" />
+                <span className="text-[#4ADE80]">
+                  {language === 'tr' ? 'Global Sıralama' : 'Global Leaderboard'}
+                </span>
+              </>
+            ) : (
+              <>
+                <CloudOff size={13} className="text-[#F59E0B]" />
+                <span className="text-[#F59E0B]">
+                  {language === 'tr' ? 'Çevrimdışı (Yerel)' : 'Offline (Local)'}
+                </span>
+              </>
+            )}
+          </div>
         </motion.div>
 
         {/* Your Score Card */}
@@ -63,24 +142,29 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentSco
 
         {/* Leaderboard List */}
         <div className="space-y-2">
-          {topScores.length === 0 ? (
+          {rows.length === 0 ? (
             <div className="rounded-2xl bg-white/5 p-8 text-center text-[#FDF4FF]/40">
               <Trophy size={48} className="mx-auto mb-3 opacity-30" />
               <p>{t.noScores}</p>
               <p className="text-xs mt-1">{t.beFirst}</p>
             </div>
           ) : (
-            topScores.map((entry: LeaderboardEntry, index: number) => (
+            rows.map((entry: Row, index: number) => (
               <motion.div
                 key={entry.id}
                 initial={{ x: -20, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 transition={{ delay: index * 0.05 }}
                 className={`flex items-center gap-3 rounded-xl p-3 ${
-                  index === 0 ? 'bg-gradient-to-r from-[#FFD700]/20 to-transparent border border-[#FFD700]/30'
-                  : index === 1 ? 'bg-gradient-to-r from-[#C0C0C0]/10 to-transparent'
-                  : index === 2 ? 'bg-gradient-to-r from-[#CD7F32]/10 to-transparent'
-                  : 'bg-white/5'
+                  entry.isMe
+                    ? 'border border-[#4ADE80]/50 bg-[#4ADE80]/10'
+                    : index === 0
+                    ? 'bg-gradient-to-r from-[#FFD700]/20 to-transparent border border-[#FFD700]/30'
+                    : index === 1
+                    ? 'bg-gradient-to-r from-[#C0C0C0]/10 to-transparent'
+                    : index === 2
+                    ? 'bg-gradient-to-r from-[#CD7F32]/10 to-transparent'
+                    : 'bg-white/5'
                 }`}
               >
                 <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${
@@ -92,7 +176,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentSco
                   {index < 3 ? <Medal size={16} /> : index + 1}
                 </div>
                 <div className="flex-1">
-                  <p className="text-sm font-medium">{t.player} {index + 1}</p>
+                  <p className="text-sm font-medium">
+                    {entry.playerName}
+                    {entry.isMe && (
+                      <span className="ml-1.5 rounded bg-[#4ADE80]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80]">
+                        SEN
+                      </span>
+                    )}
+                  </p>
                   <p className="text-xs text-[#FDF4FF]/50">{t.level} {entry.level}</p>
                 </div>
                 <div className="text-right">

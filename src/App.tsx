@@ -22,10 +22,12 @@ import { LuckySpinModal } from './components/LuckySpinModal';
 import { HowToPlayModal } from './components/HowToPlayModal';
 import { DailyRewardModal } from './components/DailyRewardModal';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
+import { AICoachModal, type AICoachMode } from './components/AICoachModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { sounds } from './audio';
 import { getTodayReward } from './data/dailyRewards';
 import { addLeaderboardEntry } from './data/leaderboard';
+import { syncPlayer, submitScore, getPlayerId } from './api/client';
 
 export default function App() {
   // State management with local storage persistence
@@ -75,6 +77,7 @@ export default function App() {
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [selectedBriefingLevel, setSelectedBriefingLevel] = useState<LevelConfig | null>(null);
   const [showDailyReward, setShowDailyReward] = useState<boolean>(false);
+  const [aiCoachMode, setAiCoachMode] = useState<AICoachMode | null>(null);
 
   // Check daily reward on mount
   useEffect(() => {
@@ -97,6 +100,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('magic_bloom_levels', JSON.stringify(levels));
   }, [levels]);
+
+  // Sync player profile to Neon Postgres (leaderboard + global stats)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      syncPlayer({
+        level: stats.currentLevel,
+        stars: stats.stars,
+        gems: stats.gems,
+        coins: stats.coins,
+        totalScore: levels.reduce((sum, l) => sum + l.highScore, 0),
+        gamesPlayed: levels.filter((l) => l.completed).length,
+        language: stats.language,
+        activePetId: stats.activePetId,
+      }).catch(() => {});
+    }, 1500); // debounce: her değişimde değil, kısa aralıklarla gönder
+    return () => clearTimeout(timer);
+  }, [stats.currentLevel, stats.stars, stats.gems, stats.coins, stats.language, stats.activePetId, levels]);
 
   // Passive Energy Regeneration (every 5 minutes = 1 energy)
   useEffect(() => {
@@ -194,13 +214,24 @@ export default function App() {
       eggProgress: Math.min(100, prev.eggProgress + 15),
     }));
 
-    // Add to leaderboard
+    // Add to leaderboard (local + global Neon Postgres)
     addLeaderboardEntry({
-      playerName: 'Oyuncu',
+      playerName: localStorage.getItem('magic_bloom_player_name') || 'Oyuncu',
       score,
       level: activeLevel.id,
       stars,
     });
+    submitScore(score, activeLevel.id, stars).catch(() => {});
+    syncPlayer({
+      level: activeLevel.id + 1,
+      stars: stats.stars + stars,
+      gems: stats.gems + rewards.gems,
+      coins: stats.coins + rewards.coins,
+      totalScore: levels.reduce((sum, l) => sum + l.highScore, 0),
+      gamesPlayed: levels.filter((l) => l.completed).length + 1,
+      language: stats.language,
+      activePetId: stats.activePetId,
+    }).catch(() => {});
 
     // Return to World Map
     setCurrentScreen('map');
@@ -277,6 +308,7 @@ export default function App() {
             onPlayNow={handlePlayNow}
             onOpenEvent={() => setShowEventModal(true)}
             onOpenShop={() => setCurrentScreen('shop')}
+            onOpenAICoach={(mode) => setAiCoachMode(mode)}
           />
         )}
 
@@ -409,6 +441,31 @@ export default function App() {
         <HowToPlayModal
           language={stats.language}
           onClose={() => setShowGuideModal(false)}
+        />
+      )}
+
+      {/* AI Coach Modal */}
+      {aiCoachMode && (
+        <AICoachModal
+          open={true}
+          mode={aiCoachMode}
+          language={stats.language}
+          payload={{
+            // hint
+            levelId: activeLevel?.id ?? stats.currentLevel,
+            targetFlowers: activeLevel?.targetFlowers ?? levels.find((l) => l.id === stats.currentLevel)?.targetFlowers ?? 0,
+            targetCrates: activeLevel?.targetCrates ?? levels.find((l) => l.id === stats.currentLevel)?.targetCrates ?? 0,
+            moves: activeLevel?.moves ?? levels.find((l) => l.id === stats.currentLevel)?.moves ?? 0,
+            petName: pets.find((p) => p.id === stats.activePetId)?.name ?? 'Bunny',
+            petRarity: pets.find((p) => p.id === stats.activePetId)?.rarity ?? 'Common',
+            // coach
+            level: stats.currentLevel,
+            stars: stats.stars,
+            coins: stats.coins,
+            gems: stats.gems,
+            energy: stats.energy,
+          }}
+          onClose={() => setAiCoachMode(null)}
         />
       )}
 

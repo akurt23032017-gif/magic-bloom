@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { UserStats, LevelConfig } from '../types';
 import { ASSETS } from '../data/mockData';
 import { sounds } from '../audio';
-import { Play, Sparkles, Flame, Gift, Award } from 'lucide-react';
+import { Play, Sparkles, Flame, Gift, Award, Lightbulb, MessageCircle, Heart } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface HomeScreenProps {
@@ -11,6 +11,7 @@ interface HomeScreenProps {
   onPlayNow: () => void;
   onOpenEvent: () => void;
   onOpenShop: () => void;
+  onOpenAICoach?: (mode: 'hint' | 'coach' | 'pet') => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -18,6 +19,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   levels,
   onPlayNow,
   onOpenEvent,
+  onOpenAICoach,
 }) => {
   const [bunnyQuote, setBunnyQuote] = useState<string>('Ready for magical adventures in the forest? ✨');
   const [showQuote, setShowQuote] = useState<boolean>(true);
@@ -167,6 +169,53 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <Award className="w-3.5 h-3.5 text-[#FFD700]" />
           <span>Stage {stats.currentLevel}: {levels.find((l) => l.id === stats.currentLevel)?.title || 'Sunny Glade'} • {levels.find((l) => l.id === stats.currentLevel)?.moves || 20} Moves</span>
         </div>
+
+        {/* AI Assistant Buttons */}
+        {onOpenAICoach && (
+          <div className="mt-1 w-full max-w-xs">
+            <p className="mb-1.5 text-center text-[10px] font-bold uppercase tracking-widest text-[#d0bcff]/50">
+              AI Assistant
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  sounds.playTap();
+                  onOpenAICoach('hint');
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#FFD700]/40 bg-[#FFD700]/10 py-2.5 text-xs font-bold text-[#FFD700] backdrop-blur-sm"
+              >
+                <Lightbulb className="h-4 w-4" />
+                <span className="hidden sm:inline">İpucu</span>
+              </motion.button>
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  sounds.playTap();
+                  onOpenAICoach('coach');
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#9B59B6]/50 bg-[#9B59B6]/15 py-2.5 text-xs font-bold text-[#d0bcff] backdrop-blur-sm"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span className="hidden sm:inline">AI Koç</span>
+              </motion.button>
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  sounds.playTap();
+                  onOpenAICoach('pet');
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#FF6B9D]/40 bg-[#FF6B9D]/10 py-2.5 text-xs font-bold text-[#FF9EC4] backdrop-blur-sm"
+              >
+                <Heart className="h-4 w-4" />
+                <span className="hidden sm:inline">Pet</span>
+              </motion.button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
