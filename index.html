@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="tr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Magic Bloom - Sihirli Çiçekler Eşleştirme Macerası</title>
+    <meta name="description" content="Enchanted match-3 puzzle adventure with magical pets, egg incubation, expansive world map, boosters, and bloom rush events. Sihirli evcil hayvanlar, yumurta kuluçkası, dünya haritası ve güçlendiricilerle ücretsiz oyna!" />
+    <meta name="keywords" content="match-3, bulmaca, oyun, sihirli çiçek, evcil hayvan, ücretsiz oyun, magic bloom, puzzle game, free game" />
+    <meta name="author" content="Magic Bloom" />
+    <meta name="theme-color" content="#6B2FA0" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Magic Bloom" />
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="Magic Bloom - Sihirli Çiçekler Eşleştirme Macerası" />
+    <meta property="og:description" content="Sihirli evcil hayvanlar, yumurta kuluçkası, dünya haritası ve güçlendiricilerle ücretsiz match-3 oyunu!" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="tr_TR" />
+    <meta property="og:site_name" content="Magic Bloom" />
+    <meta property="og:image" content="/icons/icon-512x512.svg" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Magic Bloom - Sihirli Çiçekler Eşleştirme Macerası" />
+    <meta name="twitter:description" content="Sihirli evcil hayvanlar, yumurta kuluçkası ve dünya haritasıyla ücretsiz match-3 oyunu!" />
+    <meta name="twitter:image" content="/icons/icon-512x512.svg" />
+
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" sizes="192x192" href="/icons/icon-192x192.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192x192.svg" />
+
+    <!-- Fonts -->
+    <style>@font-face{font-family:'Quicksand';font-style:normal;font-weight:400 700;font-display:swap;src:url('/fonts/quicksand-0.woff2') format('woff2');}@font-face{font-family:'Quicksand';font-style:normal;font-weight:400 700;font-display:swap;src:url('/fonts/quicksand-1.woff2') format('woff2');}@font-face{font-family:'Quicksand';font-style:normal;font-weight:400 700;font-display:swap;src:url('/fonts/quicksand-2.woff2') format('woff2');}</style>
+
+    <!-- Preload critical assets -->
+    <link rel="preload" as="image" href="/assets/gameplayBg.png" />
+
+    <script>
+      // Register service worker
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
+  </head>
+  <body class="bg-[#2A0A5E] text-[#FDF4FF] font-['Quicksand',sans-serif] overflow-x-hidden antialiased select-none">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

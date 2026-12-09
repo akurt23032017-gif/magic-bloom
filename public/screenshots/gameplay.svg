@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#2A0A5E"/>
+  <circle cx="540" cy="300" r="200" fill="#5517be" opacity="0.3"/>
+  <text x="540" y="220" font-family="Arial, sans-serif" font-size="40" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Level 6: Ancient Roots</text>
+  <text x="540" y="270" font-family="Arial, sans-serif" font-size="24" fill="#7afac0" text-anchor="middle">20 / 20 Flowers • 10 / 10 Crates</text>
+  <g transform="translate(180, 400)">
+    <rect width="720" height="720" rx="24" fill="#331566" stroke="#7afac0" stroke-width="4"/>
+    <text x="360" y="660" font-family="Arial, sans-serif" font-size="32" fill="#d0bcff" text-anchor="middle">8x8 Match-3 Board</text>
+    <text x="360" y="710" font-family="Arial, sans-serif" font-size="24" fill="#FFD700" text-anchor="middle">🌸 💎 🌱 💜</text>
+    <text x="360" y="770" font-family="Arial, sans-serif" font-size="24" fill="#FF4500" text-anchor="middle">🚀 💣 ✨</text>
+  </g>
+  <rect x="340" y="1200" width="400" height="70" rx="35" fill="#006c49"/>
+  <text x="540" y="1245" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Moves: 25</text>
+  <text x="540" y="1320" font-family="Arial, sans-serif" font-size="24" fill="#FFD700" text-anchor="middle">Score: 0</text>
+</svg>

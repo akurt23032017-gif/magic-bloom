@@ -1,0 +1,439 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { ScreenType, LevelConfig, Pet, UserStats, PreLevelBoosters } from './types';
+import { INITIAL_USER_STATS, INITIAL_PETS, INITIAL_LEVELS } from './data/mockData';
+import { TopAppBar } from './components/TopAppBar';
+import { BottomNavBar } from './components/BottomNavBar';
+import { HomeScreen } from './components/HomeScreen';
+import { WorldMapScreen } from './components/WorldMapScreen';
+import { PetsScreen } from './components/PetsScreen';
+import { Match3Game } from './components/Match3Game';
+import { BoostersScreen } from './components/BoostersScreen';
+import { ShopScreen } from './components/ShopScreen';
+import { SettingsModal } from './components/SettingsModal';
+import { EventModal } from './components/EventModal';
+import { LevelBriefingModal } from './components/LevelBriefingModal';
+import { PetDetailModal } from './components/PetDetailModal';
+import { LuckySpinModal } from './components/LuckySpinModal';
+import { HowToPlayModal } from './components/HowToPlayModal';
+import { DailyRewardModal } from './components/DailyRewardModal';
+import { LeaderboardScreen } from './components/LeaderboardScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { sounds } from './audio';
+import { getTodayReward } from './data/dailyRewards';
+import { addLeaderboardEntry } from './data/leaderboard';
+
+export default function App() {
+  // State management with local storage persistence
+  const [stats, setStats] = useState<UserStats>(() => {
+    const saved = localStorage.getItem('magic_bloom_stats');
+    if (saved) {
+      try {
+        return { ...INITIAL_USER_STATS, ...JSON.parse(saved) };
+      } catch {
+        return INITIAL_USER_STATS;
+      }
+    }
+    return INITIAL_USER_STATS;
+  });
+
+  const [pets, setPets] = useState<Pet[]>(() => {
+    const saved = localStorage.getItem('magic_bloom_pets');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return INITIAL_PETS;
+      }
+    }
+    return INITIAL_PETS;
+  });
+
+  const [levels, setLevels] = useState<LevelConfig[]>(() => {
+    const saved = localStorage.getItem('magic_bloom_levels');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return INITIAL_LEVELS;
+      }
+    }
+    return INITIAL_LEVELS;
+  });
+
+  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
+  const [activeLevel, setActiveLevel] = useState<LevelConfig | null>(null);
+  const [activePreBoosters, setActivePreBoosters] = useState<PreLevelBoosters | undefined>(undefined);
+  const [inspectingPet, setInspectingPet] = useState<Pet | null>(null);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [showEventModal, setShowEventModal] = useState<boolean>(false);
+  const [showLuckySpin, setShowLuckySpin] = useState<boolean>(false);
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
+  const [selectedBriefingLevel, setSelectedBriefingLevel] = useState<LevelConfig | null>(null);
+  const [showDailyReward, setShowDailyReward] = useState<boolean>(false);
+
+  // Check daily reward on mount
+  useEffect(() => {
+    if (getTodayReward()) {
+      setShowDailyReward(true);
+    }
+  }, []);
+
+  // Sync to localStorage
+  useEffect(() => {
+    localStorage.setItem('magic_bloom_stats', JSON.stringify(stats));
+    document.documentElement.lang = stats.language;
+    document.documentElement.dir = ['ar', 'ur', 'fa', 'ps'].includes(stats.language) ? 'rtl' : 'ltr';
+  }, [stats]);
+
+  useEffect(() => {
+    localStorage.setItem('magic_bloom_pets', JSON.stringify(pets));
+  }, [pets]);
+
+  useEffect(() => {
+    localStorage.setItem('magic_bloom_levels', JSON.stringify(levels));
+  }, [levels]);
+
+  // Passive Energy Regeneration (every 5 minutes = 1 energy)
+  useEffect(() => {
+    const checkEnergyRegen = () => {
+      if (stats.energy >= stats.maxEnergy) return;
+
+      const now = Date.now();
+      const elapsedSeconds = Math.floor((now - stats.lastEnergyTimestamp) / 1000);
+      const regenRateSeconds = 300; // 5 minutes
+
+      if (elapsedSeconds >= regenRateSeconds) {
+        const gainedEnergy = Math.floor(elapsedSeconds / regenRateSeconds);
+        const newEnergy = Math.min(stats.maxEnergy, stats.energy + gainedEnergy);
+        const newTimestamp = now - ((elapsedSeconds % regenRateSeconds) * 1000);
+
+        setStats((prev) => ({
+          ...prev,
+          energy: newEnergy,
+          lastEnergyTimestamp: newTimestamp,
+        }));
+      }
+    };
+
+    checkEnergyRegen();
+    const interval = setInterval(checkEnergyRegen, 10000);
+    return () => clearInterval(interval);
+  }, [stats.energy, stats.maxEnergy, stats.lastEnergyTimestamp]);
+
+  const handleUpdateStats = (newStats: Partial<UserStats>) => {
+    setStats((prev) => ({ ...prev, ...newStats }));
+  };
+
+  const handleSelectLevel = (lvl: LevelConfig) => {
+    setSelectedBriefingLevel(lvl);
+  };
+
+  const handleStartLevelFromBriefing = (preBoosters: PreLevelBoosters) => {
+    if (selectedBriefingLevel) {
+      if (stats.energy <= 0) {
+        setCurrentScreen('shop');
+        setSelectedBriefingLevel(null);
+        return;
+      }
+
+      // Deduct 1 energy
+      handleUpdateStats({
+        energy: Math.max(0, stats.energy - 1),
+        lastEnergyTimestamp: stats.energy >= stats.maxEnergy ? Date.now() : stats.lastEnergyTimestamp,
+      });
+
+      setActivePreBoosters(preBoosters);
+      setActiveLevel(selectedBriefingLevel);
+      setSelectedBriefingLevel(null);
+      setCurrentScreen('gameplay');
+    }
+  };
+
+  const handlePlayNow = () => {
+    const current = levels.find((l) => l.id === stats.currentLevel) || levels[0];
+    handleSelectLevel(current);
+  };
+
+  const handleCompleteLevel = (
+    stars: number,
+    score: number,
+    rewards: { gems: number; coins: number; stars: number }
+  ) => {
+    if (!activeLevel) return;
+
+    // Update level completed state
+    setLevels((prev) =>
+      prev.map((lvl) => {
+        if (lvl.id === activeLevel.id) {
+          return {
+            ...lvl,
+            completed: true,
+            starsEarned: Math.max(lvl.starsEarned, stars),
+            highScore: Math.max(lvl.highScore, score),
+          };
+        }
+        if (lvl.id === activeLevel.id + 1) {
+          return { ...lvl, unlocked: true };
+        }
+        return lvl;
+      })
+    );
+
+    // Update player stats
+    setStats((prev) => ({
+      ...prev,
+      currentLevel: Math.max(prev.currentLevel, activeLevel.id + 1),
+      stars: prev.stars + stars,
+      gems: prev.gems + rewards.gems,
+      coins: prev.coins + rewards.coins,
+      eggProgress: Math.min(100, prev.eggProgress + 15),
+    }));
+
+    // Add to leaderboard
+    addLeaderboardEntry({
+      playerName: 'Oyuncu',
+      score,
+      level: activeLevel.id,
+      stars,
+    });
+
+    // Return to World Map
+    setCurrentScreen('map');
+    setActiveLevel(null);
+  };
+
+  const handleLevelUpPet = (petId: string) => {
+    setPets((prev) =>
+      prev.map((p) => {
+        if (p.id === petId) {
+          const cost = p.level * 150;
+          setStats((st) => ({ ...st, coins: Math.max(0, st.coins - cost) }));
+          return {
+            ...p,
+            level: Math.min(p.maxLevel, p.level + 1),
+            stars: Math.min(5, p.stars + (p.level % 5 === 0 ? 1 : 0)),
+          };
+        }
+        return p;
+      })
+    );
+  };
+
+  const handleUnlockPet = (petId: string) => {
+    setPets((prev) =>
+      prev.map((p) => (p.id === petId ? { ...p, unlocked: true } : p))
+    );
+  };
+
+  const handleResetGame = () => {
+    localStorage.removeItem('magic_bloom_stats');
+    localStorage.removeItem('magic_bloom_pets');
+    localStorage.removeItem('magic_bloom_levels');
+    setStats(INITIAL_USER_STATS);
+    setPets(INITIAL_PETS);
+    setLevels(INITIAL_LEVELS);
+    setCurrentScreen('home');
+  };
+
+  return (
+    <ErrorBoundary>
+      <div className="min-h-screen w-full bg-[#2A0A5E] text-[#FDF4FF] font-['Quicksand',sans-serif] relative overflow-hidden flex flex-col">
+      {/* Top App Bar Header (except when in active gameplay) */}
+      {currentScreen !== 'gameplay' && (
+        <TopAppBar
+          stats={stats}
+          onOpenSettings={() => setShowSettings(true)}
+          onOpenShop={() => setCurrentScreen('shop')}
+          onOpenSpin={() => setShowLuckySpin(true)}
+          onOpenGuide={() => setShowGuideModal(true)}
+          onOpenLeaderboard={() => setCurrentScreen('leaderboard')}
+          title={
+            currentScreen === 'home'
+              ? 'Magic Bloom'
+              : currentScreen === 'map'
+              ? 'World Map'
+              : currentScreen === 'pets'
+              ? 'Magic Bloom'
+              : currentScreen === 'boosters'
+              ? 'Sanctuary'
+              : currentScreen === 'leaderboard'
+              ? 'Liderlik Tablosu'
+              : 'Enchanted Shop'
+          }
+        />
+      )}
+
+      {/* Main Screens Container */}
+      <main className="flex-1 w-full flex flex-col relative z-10">
+        {currentScreen === 'home' && (
+          <HomeScreen
+            stats={stats}
+            levels={levels}
+            onPlayNow={handlePlayNow}
+            onOpenEvent={() => setShowEventModal(true)}
+            onOpenShop={() => setCurrentScreen('shop')}
+          />
+        )}
+
+        {currentScreen === 'map' && (
+          <WorldMapScreen
+            stats={stats}
+            levels={levels}
+            onSelectLevel={handleSelectLevel}
+          />
+        )}
+
+        {currentScreen === 'pets' && (
+          <PetsScreen
+            stats={stats}
+            pets={pets}
+            onUpdateStats={handleUpdateStats}
+            onSelectPet={(pet) => setInspectingPet(pet)}
+            onUnlockPet={handleUnlockPet}
+          />
+        )}
+
+        {currentScreen === 'boosters' && (
+          <BoostersScreen
+            stats={stats}
+            onUpdateStats={handleUpdateStats}
+            onOpenShop={() => setCurrentScreen('shop')}
+          />
+        )}
+
+        {currentScreen === 'shop' && (
+          <ShopScreen
+            stats={stats}
+            onUpdateStats={handleUpdateStats}
+          />
+        )}
+
+        {currentScreen === 'leaderboard' && (
+          <LeaderboardScreen
+            currentScore={levels.reduce((sum, l) => sum + l.highScore, 0)}
+            currentLevel={stats.currentLevel}
+            currentStars={stats.stars}
+            language={stats.language}
+          />
+        )}
+
+        {currentScreen === 'gameplay' && activeLevel && (
+          <Match3Game
+            level={activeLevel}
+            stats={stats}
+            pets={pets}
+            preBoosters={activePreBoosters}
+            onCompleteLevel={handleCompleteLevel}
+            onExit={() => {
+              setCurrentScreen('map');
+              setActiveLevel(null);
+            }}
+            onUpdateStats={handleUpdateStats}
+          />
+        )}
+      </main>
+
+      {/* Bottom Navigation Bar (hidden in active gameplay) */}
+      {currentScreen !== 'gameplay' && (
+        <BottomNavBar
+          currentScreen={currentScreen}
+          onNavigate={(screen) => setCurrentScreen(screen)}
+          eggReady={stats.eggProgress >= 100}
+          language={stats.language}
+        />
+      )}
+
+      {/* Modals */}
+      {/* Level Briefing Modal */}
+      {selectedBriefingLevel && (
+        <LevelBriefingModal
+          level={selectedBriefingLevel}
+          stats={stats}
+          pets={pets}
+          onStartLevel={handleStartLevelFromBriefing}
+          onClose={() => setSelectedBriefingLevel(null)}
+          onSelectPet={(petId) => handleUpdateStats({ activePetId: petId })}
+        />
+      )}
+
+      {/* Pet Detail Modal */}
+      {inspectingPet && (
+        <PetDetailModal
+          pet={pets.find((p) => p.id === inspectingPet.id) || inspectingPet}
+          stats={stats}
+          onClose={() => setInspectingPet(null)}
+          onEquip={(petId) => handleUpdateStats({ activePetId: petId })}
+          onLevelUp={handleLevelUpPet}
+        />
+      )}
+
+      {/* Settings Modal */}
+      {showSettings && (
+        <SettingsModal
+          stats={stats}
+          onClose={() => setShowSettings(false)}
+          onUpdateStats={handleUpdateStats}
+          onResetGame={handleResetGame}
+          onOpenGuide={() => {
+            setShowSettings(false);
+            setShowGuideModal(true);
+          }}
+        />
+      )}
+
+      {/* Bloom Rush Event Modal */}
+      {showEventModal && (
+        <EventModal
+          stats={stats}
+          onClose={() => setShowEventModal(false)}
+          onPlayEvent={handlePlayNow}
+        />
+      )}
+
+      {/* Lucky Spin Wheel Modal */}
+      {showLuckySpin && (
+        <LuckySpinModal
+          stats={stats}
+          onClose={() => setShowLuckySpin(false)}
+          onUpdateStats={handleUpdateStats}
+        />
+      )}
+
+      {/* How to Play Spellbook Modal */}
+      {showGuideModal && (
+        <HowToPlayModal
+          language={stats.language}
+          onClose={() => setShowGuideModal(false)}
+        />
+      )}
+
+      {/* Daily Reward Modal */}
+      {showDailyReward && (
+        <DailyRewardModal
+          stats={stats}
+          onClose={() => setShowDailyReward(false)}
+          onClaim={(reward) => {
+            handleUpdateStats({
+              coins: stats.coins + reward.coins,
+              gems: stats.gems + reward.gems,
+              energy: Math.min(stats.maxEnergy, stats.energy + reward.energy),
+              boosters: reward.boosters ? {
+                hammer: stats.boosters.hammer + (reward.boosters.hammer || 0),
+                wand: stats.boosters.wand + (reward.boosters.wand || 0),
+                shuffle: stats.boosters.shuffle + (reward.boosters.shuffle || 0),
+              } : stats.boosters,
+            });
+            sounds.playBooster();
+          }}
+        />
+      )}
+    </div>
+    </ErrorBoundary>
+  );
+}
+

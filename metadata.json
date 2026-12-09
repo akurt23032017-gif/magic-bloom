@@ -1,0 +1,6 @@
+{
+  "name": "Magic Bloom",
+  "description": "Enchanted match-3 puzzle adventure with magical pets, egg incubation, expansive world map, boosters, and bloom rush events.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

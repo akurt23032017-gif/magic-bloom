@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#2A0A5E"/>
+  <circle cx="540" cy="400" r="200" fill="#5517be" opacity="0.3"/>
+  <text x="540" y="300" font-family="Arial, sans-serif" font-size="64" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Magic Bloom</text>
+  <text x="540" y="380" font-family="Arial, sans-serif" font-size="32" fill="#7afac0" text-anchor="middle">Sihirli Çiçekler Eşleştirme Macerası</text>
+  <rect x="340" y="900" width="400" height="100" rx="50" fill="#006c49"/>
+  <text x="540" y="955" font-family="Arial, sans-serif" font-size="36" font-weight="bold" fill="#FFFFFF" text-anchor="middle">PLAY NOW</text>
+  <text x="540" y="1100" font-family="Arial, sans-serif" font-size="24" fill="#d0bcff" text-anchor="middle">Level 6: Ancient Roots</text>
+  <circle cx="540" cy="700" r="100" fill="#FFD700"/>
+  <text x="540" y="710" font-size="80" text-anchor="middle" dominant-baseline="middle">🐰</text>
+</svg>
