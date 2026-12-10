@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { getSecret, verifyToken } from "./shared/auth";
 import { consume, getClientIp } from "./shared/rateLimit";
+import { verifyAuthToken } from "./shared/jwt";
 
 // Neon AI Gateway üzerinden LLM çağrısı yapan fonksiyon.
 // Model katalog ID'si olarak kullanılır (gemini-3-flash, claude-sonnet-4-6, gpt-5-mini...).
@@ -28,7 +29,7 @@ const app = new Hono();
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-AI-Token",
+  "Access-Control-Allow-Headers": "Content-Type, X-AI-Token, Authorization",
 };
 
 app.options("*", (c) => c.body(null, 204, corsHeaders));
@@ -60,6 +61,25 @@ app.post("/ask", async (c) => {
     playerId = payload.pid;
   } catch {
     return c.json({ error: "Sunucu yapılandırma hatası" }, 500, corsHeaders);
+  }
+
+  // --- 1b. Neon Auth JWT doğrulama (çift katman) ---
+  // Token'ın gerçekten giriş yapmış bir kullanıcıya ait olduğunu doğrula.
+  const user = await verifyAuthToken(c.req.raw);
+  if (!user) {
+    return c.json(
+      { error: "Oturum geçersiz. Lütfen tekrar giriş yapın." },
+      401,
+      corsHeaders
+    );
+  }
+  // Token'daki oyuncu ile JWT'deki kullanıcı eşleşmeli
+  if (user.userId !== playerId) {
+    return c.json(
+      { error: "Yetkisiz istek." },
+      403,
+      corsHeaders
+    );
   }
 
   // --- 2. Kota kontrolü (saatlik + günlük) ---

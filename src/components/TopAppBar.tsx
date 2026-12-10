@@ -4,6 +4,7 @@ import { ASSETS } from '../data/mockData';
 import { sounds } from '../audio';
 import { getT } from '../i18n';
 import { Settings, Sparkles, Star, Zap, Gem, Disc, BookOpen, Trophy } from 'lucide-react';
+import { UserMenu, type SessionUser } from './UserMenu';
 
 interface TopAppBarProps {
   stats: UserStats;
@@ -14,6 +15,9 @@ interface TopAppBarProps {
   onOpenLeaderboard?: () => void;
   title?: string;
   showCurrencies?: boolean;
+  user?: SessionUser | null;
+  onRequireAuth?: () => void;
+  onUserChange?: (user: SessionUser | null) => void;
 }
 
 export const TopAppBar: React.FC<TopAppBarProps> = ({
@@ -25,6 +29,9 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   onOpenLeaderboard,
   title = 'Magic Bloom',
   showCurrencies = true,
+  user = null,
+  onRequireAuth,
+  onUserChange,
 }) => {
   const t = getT(stats.language);
   const [regenCountdown, setRegenCountdown] = useState<string>('');
@@ -182,6 +189,16 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
         >
           <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
+
+        {/* User menu (login / profile / logout) */}
+        {onRequireAuth && (
+          <UserMenu
+            user={user}
+            language={stats.language}
+            onRequireAuth={onRequireAuth}
+            onUserChange={(u) => onUserChange?.(u)}
+          />
+        )}
       </div>
     </header>
   );

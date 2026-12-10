@@ -23,11 +23,14 @@ import { HowToPlayModal } from './components/HowToPlayModal';
 import { DailyRewardModal } from './components/DailyRewardModal';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { AICoachModal, type AICoachMode } from './components/AICoachModal';
+import { AuthModal, type AuthMode } from './components/AuthModal';
+import type { SessionUser } from './components/UserMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { sounds } from './audio';
 import { getTodayReward } from './data/dailyRewards';
 import { addLeaderboardEntry } from './data/leaderboard';
-import { syncPlayer, submitScore, getPlayerId } from './api/client';
+import { syncPlayer, submitScore, getPlayerId, setPlayerName } from './api/client';
+import { getSessionUser } from './api/auth';
 
 export default function App() {
   // State management with local storage persistence
@@ -78,6 +81,21 @@ export default function App() {
   const [selectedBriefingLevel, setSelectedBriefingLevel] = useState<LevelConfig | null>(null);
   const [showDailyReward, setShowDailyReward] = useState<boolean>(false);
   const [aiCoachMode, setAiCoachMode] = useState<AICoachMode | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [showAuth, setShowAuth] = useState<boolean>(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('signin');
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+
+  // Restore session on mount
+  useEffect(() => {
+    getSessionUser()
+      .then((u) => {
+        setUser(u);
+        if (u) setPlayerName(u.name);
+      })
+      .catch(() => {})
+      .finally(() => setAuthChecked(true));
+  }, []);
 
   // Check daily reward on mount
   useEffect(() => {
@@ -101,8 +119,9 @@ export default function App() {
     localStorage.setItem('magic_bloom_levels', JSON.stringify(levels));
   }, [levels]);
 
-  // Sync player profile to Neon Postgres (leaderboard + global stats)
+  // Sync player profile to Neon Postgres (only when signed in)
   useEffect(() => {
+    if (!user) return;
     const timer = setTimeout(() => {
       syncPlayer({
         level: stats.currentLevel,
@@ -116,7 +135,7 @@ export default function App() {
       }).catch(() => {});
     }, 1500); // debounce: her değişimde değil, kısa aralıklarla gönder
     return () => clearTimeout(timer);
-  }, [stats.currentLevel, stats.stars, stats.gems, stats.coins, stats.language, stats.activePetId, levels]);
+  }, [user, stats.currentLevel, stats.stars, stats.gems, stats.coins, stats.language, stats.activePetId, levels]);
 
   // Passive Energy Regeneration (every 5 minutes = 1 energy)
   useEffect(() => {
@@ -283,6 +302,15 @@ export default function App() {
           onOpenSpin={() => setShowLuckySpin(true)}
           onOpenGuide={() => setShowGuideModal(true)}
           onOpenLeaderboard={() => setCurrentScreen('leaderboard')}
+          user={user}
+          onRequireAuth={() => {
+            setAuthMode('signin');
+            setShowAuth(true);
+          }}
+          onUserChange={(u) => {
+            setUser(u);
+            if (u) setPlayerName(u.name);
+          }}
           title={
             currentScreen === 'home'
               ? 'Magic Bloom'
@@ -351,6 +379,11 @@ export default function App() {
             currentLevel={stats.currentLevel}
             currentStars={stats.stars}
             language={stats.language}
+            isAuthenticated={!!user}
+            onRequireAuth={() => {
+              setAuthMode('signin');
+              setShowAuth(true);
+            }}
           />
         )}
 
@@ -444,6 +477,20 @@ export default function App() {
         />
       )}
 
+      {/* Auth Modal */}
+      {showAuth && (
+        <AuthModal
+          open={showAuth}
+          initialMode={authMode}
+          language={stats.language}
+          onClose={() => setShowAuth(false)}
+          onSuccess={(u) => {
+            setUser(u);
+            setPlayerName(u.name);
+          }}
+        />
+      )}
+
       {/* AI Coach Modal */}
       {aiCoachMode && (
         <AICoachModal
@@ -466,6 +513,11 @@ export default function App() {
             energy: stats.energy,
           }}
           onClose={() => setAiCoachMode(null)}
+          isAuthenticated={!!user}
+          onRequireAuth={() => {
+            setAuthMode('signin');
+            setShowAuth(true);
+          }}
         />
       )}
 

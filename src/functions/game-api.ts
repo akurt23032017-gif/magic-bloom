@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { getSecret, issueToken } from "./shared/auth";
 import { consume, getClientIp } from "./shared/rateLimit";
+import { verifyAuthToken } from "./shared/jwt";
 
 // Neon Postgres üzerinde çalışan oyun verisi API'si.
 // Oyuncu profilleri, global leaderboard ve bölüm skorları burada yönetilir.
@@ -18,21 +19,34 @@ const app = new Hono();
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 app.options("*", (c) => c.body(null, 204, corsHeaders));
 
 // Güvenlik limitleri
 const MAX_TOKEN_ISSUES_PER_IP = 20; // IP başına saatlik token alma
-const MAX_TOKEN_ISSUES_PER_PLAYER = 30; // oyuncu başına saatlik token alma
+const MAX_TOKEN_ISSUES_PER_USER = 30; // kullanıcı hesabı başına saatlik token alma
 const MAX_SCORE_SUBMITS_PER_MINUTE = 10; // dakika başına skor gönderimi
 
 /**
  * Kısa ömürlü AI erişim token'ı üretir (60 saniye geçerli).
  * Gizli anahtar yalnızca sunucuda kalır; tarayıcıya sadece imzalı token verilir.
+ *
+ * GÜVENLİK: Neon Auth JWT'si zorunludur. AI kotaları gerçek kullanıcı hesabına
+ * bağlanır, böylece biri sahte playerId göndererek kotasını aşamaz.
  */
 app.post("/ai-token", async (c) => {
+  // --- 1. Gerçek kullanıcı kimliği doğrulama ---
+  const user = await verifyAuthToken(c.req.raw);
+  if (!user) {
+    return c.json(
+      { error: "Giriş gerekli. Lütfen önce oturum açın." },
+      401,
+      corsHeaders
+    );
+  }
+  const playerId = user.userId;
   const ip = getClientIp(c.req.raw);
 
   try {
@@ -55,18 +69,12 @@ app.post("/ai-token", async (c) => {
     return c.json({ error: "İstek kontrol edilemedi" }, 500, corsHeaders);
   }
 
-  const body = await c.req.json().catch(() => ({}));
-  const playerId = String(body.playerId || "").trim();
-  if (!playerId || playerId.length > 64) {
-    return c.json({ error: "playerId gerekli" }, 400, corsHeaders);
-  }
-
   try {
-    // Oyuncu başına hız sınırı
+    // Kullanıcı (hesap) başına hız sınırı
     const playerLimit = await consume(
       pool,
-      `ai_token_player:${playerId}`,
-      MAX_TOKEN_ISSUES_PER_PLAYER,
+      `ai_token_user:${playerId}`,
+      MAX_TOKEN_ISSUES_PER_USER,
       3600
     );
     if (!playerLimit.allowed) {
@@ -81,7 +89,7 @@ app.post("/ai-token", async (c) => {
     const token = issueToken(playerId, secret);
 
     return c.json(
-      { token, expiresIn: 60 },
+      { token, expiresIn: 60, playerId },
       200,
       { ...corsHeaders, "Cache-Control": "no-store" }
     );
@@ -101,17 +109,26 @@ app.get("/health", (c) =>
  * Body: { id, playerName, level, stars, gems, coins, totalScore, gamesPlayed, language, activePetId }
  */
 app.post("/player", async (c) => {
+  const user = await verifyAuthToken(c.req.raw);
+  if (!user) {
+    return c.json(
+      { error: "Giriş gerekli. Lütfen önce oturum açın." },
+      401,
+      corsHeaders
+    );
+  }
+
   const b = await c.req.json().catch(() => ({}));
-  const id = String(b.id || "").trim();
-  if (!id) return c.json({ error: "id gerekli" }, 400, corsHeaders);
+  const id = user.userId;
 
   try {
     const { rows } = await pool.query(
       `INSERT INTO players
-         (id, player_name, level, stars, gems, coins, total_score, games_played, language, active_pet_id, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, NOW())
+         (id, player_name, email, level, stars, gems, coins, total_score, games_played, language, active_pet_id, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, NOW())
        ON CONFLICT (id) DO UPDATE SET
          player_name   = EXCLUDED.player_name,
+         email         = EXCLUDED.email,
          level         = GREATEST(players.level, EXCLUDED.level),
          stars         = EXCLUDED.stars,
          gems          = EXCLUDED.gems,
@@ -124,7 +141,8 @@ app.post("/player", async (c) => {
        RETURNING *`,
       [
         id,
-        String(b.playerName || "Oyuncu").slice(0, 24),
+        user.name.slice(0, 24) || "Oyuncu",
+        user.email.slice(0, 120),
         Number(b.level) || 1,
         Number(b.stars) || 0,
         Number(b.gems) || 0,
@@ -169,13 +187,24 @@ app.get("/leaderboard", async (c) => {
  * Body: { playerId, playerName, score, level, stars }
  */
 app.post("/score", async (c) => {
-  const b = await c.req.json().catch(() => ({}));
-  const playerId = String(b.playerId || "").trim();
-  const score = Number(b.score) || 0;
-  if (!playerId || score <= 0) {
-    return c.json({ error: "playerId ve score gerekli" }, 400, corsHeaders);
+  // Giriş zorunlu: skorlar gerçek hesaplara bağlanır
+  const user = await verifyAuthToken(c.req.raw);
+  if (!user) {
+    return c.json(
+      { error: "Giriş gerekli. Lütfen önce oturum açın." },
+      401,
+      corsHeaders
+    );
   }
-  const playerName = String(b.playerName || "Oyuncu").slice(0, 24);
+
+  const b = await c.req.json().catch(() => ({}));
+  const playerId = user.userId;
+  const score = Number(b.score) || 0;
+  if (score <= 0) {
+    return c.json({ error: "score gerekli" }, 400, corsHeaders);
+  }
+  // İsim sunucu tarafında JWT'den alınır (istemci sahte isim gönderemez)
+  const playerName = user.name.slice(0, 24) || "Oyuncu";
   const level = Number(b.level) || 1;
   const stars = Number(b.stars) || 0;
 

@@ -2,6 +2,7 @@ import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
   aiGateway: true,
+  auth: true,
   functions: {
     aiproxy: {
       name: "AI Chat Proxy",

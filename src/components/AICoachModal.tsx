@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Sparkles, Lightbulb, Heart, MessageCircle, X, Loader2 } from 'lucide-react';
+import { Sparkles, Lightbulb, Heart, MessageCircle, X, Loader2, LogIn } from 'lucide-react';
 import { askAI, type AIRequestType } from '../api/client';
 import { sounds } from '../audio';
 
@@ -12,6 +12,10 @@ interface AICoachModalProps {
   language: string;
   payload: Record<string, unknown>;
   onClose: () => void;
+  /** Giriş yapılmamışsa true - AI çağrısı yapılamaz */
+  isAuthenticated?: boolean;
+  /** Giriş modalını aç */
+  onRequireAuth?: () => void;
 }
 
 const MODE_CONFIG: Record<AICoachMode, { icon: React.ElementType; title: Record<string, string>; cta: Record<string, string> }> = {
@@ -56,6 +60,8 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
   language,
   payload,
   onClose,
+  isAuthenticated = true,
+  onRequireAuth,
 }) => {
   const [response, setResponse] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -70,6 +76,12 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
   const fallbackText = FALLBACK[mode]?.[lang] || FALLBACK[mode]?.en || '';
 
   const handleAsk = async () => {
+    // Giriş yoksa AI çağrısı yapılamaz - giriş modalını aç
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+
     setLoading(true);
     setResponse('');
     setAsked(true);
@@ -82,12 +94,20 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
     } catch (err) {
       // Backend'e ulaşılamazsa veya limit varsa yerel ipucu göster
       const message = (err as Error).message || '';
-      if (message.includes('429') || message.includes('Token')) {
+      if (message.includes('429')) {
         setResponse(
           lang === 'tr'
             ? '⏳ AI kullanım limitine ulaşıldı, biraz sonra tekrar dene. Şimdilik bir ipucu: ' + fallbackText
             : '⏳ AI usage limit reached, try again later. For now: ' + fallbackText
         );
+      } else if (message.includes('401') || message.includes('403')) {
+        // Oturum gerekli - giriş modalını aç
+        setResponse(
+          lang === 'tr'
+            ? '🔒 Bu özellik için giriş yapman gerekiyor.'
+            : '🔒 You need to sign in to use this feature.'
+        );
+        onRequireAuth?.();
       } else {
         setResponse(fallbackText);
       }
@@ -144,7 +164,16 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
 
         {/* Answer area */}
         <div className="mb-4 min-h-[110px] rounded-2xl bg-black/25 p-4">
-          {loading ? (
+          {!isAuthenticated ? (
+            <div className="flex flex-col items-center justify-center py-4 text-center">
+              <p className="text-3xl">🔒</p>
+              <p className="mt-2 text-sm text-[#FDF4FF]/70">
+                {lang === 'tr'
+                  ? 'AI özelliklerini kullanmak için giriş yapmalısın.'
+                  : 'Sign in to use AI features.'}
+              </p>
+            </div>
+          ) : loading ? (
             <div className="flex items-center gap-3 text-sm text-[#FDF4FF]/70">
               <Loader2 size={18} className="animate-spin" />
               <span>AI düşünüyor...</span>
@@ -175,8 +204,16 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
           disabled={loading}
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#6B2FA0] to-[#9B59B6] py-3 font-bold text-white transition-all hover:scale-[1.02] disabled:opacity-50 disabled:hover:scale-100"
         >
-          {loading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
-          {asked && !loading
+          {loading ? (
+            <Loader2 size={18} className="animate-spin" />
+          ) : !isAuthenticated ? (
+            <LogIn size={18} />
+          ) : (
+            <Sparkles size={18} />
+          )}
+          {!isAuthenticated
+            ? lang === 'tr' ? 'Giriş Yap' : 'Sign In'
+            : asked && !loading
             ? lang === 'tr' ? 'Tekrar sor' : 'Ask again'
             : config.cta[lang] || config.cta.en}
         </button>

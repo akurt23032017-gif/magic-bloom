@@ -10,6 +10,9 @@ interface LeaderboardScreenProps {
   currentLevel: number;
   currentStars: number;
   language?: string;
+  /** Giriş yapılmış mı? (global sıralama için) */
+  isAuthenticated?: boolean;
+  onRequireAuth?: () => void;
 }
 
 type Row = {
@@ -26,6 +29,8 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   currentLevel,
   currentStars,
   language = 'en',
+  isAuthenticated = false,
+  onRequireAuth,
 }) => {
   const t = getT(language);
   const [rows, setRows] = useState<Row[]>([]);
@@ -36,6 +41,21 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
     let cancelled = false;
 
     const load = async () => {
+      // Global sıralama için giriş gerekir
+      if (!isAuthenticated) {
+        setOnline(false);
+        const local: Row[] = getTopScores(10).map((e: LeaderboardEntry) => ({
+          id: e.id,
+          playerName: e.playerName,
+          score: e.score,
+          level: e.level,
+          stars: e.stars,
+        }));
+        setRows(local);
+        setLoading(false);
+        return;
+      }
+
       const remote = await fetchLeaderboard(10);
       if (cancelled) return;
 
@@ -71,7 +91,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   return (
     <div className="flex-1 w-full p-4 pb-24 overflow-y-auto">
@@ -142,7 +162,24 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
 
         {/* Leaderboard List */}
         <div className="space-y-2">
-          {rows.length === 0 ? (
+          {!isAuthenticated ? (
+            <div className="rounded-2xl bg-white/5 p-8 text-center">
+              <p className="text-3xl">🌍</p>
+              <p className="mt-2 text-sm text-[#FDF4FF]/70">
+                {language === 'tr'
+                  ? 'Global sıralamayı görmek için giriş yap'
+                  : 'Sign in to see the global leaderboard'}
+              </p>
+              {onRequireAuth && (
+                <button
+                  onClick={onRequireAuth}
+                  className="mt-4 rounded-xl bg-gradient-to-r from-[#6B2FA0] to-[#9B59B6] px-5 py-2.5 text-sm font-bold text-white hover:scale-105 transition-transform"
+                >
+                  {language === 'tr' ? 'Giriş Yap' : 'Sign In'}
+                </button>
+              )}
+            </div>
+          ) : rows.length === 0 ? (
             <div className="rounded-2xl bg-white/5 p-8 text-center text-[#FDF4FF]/40">
               <Trophy size={48} className="mx-auto mb-3 opacity-30" />
               <p>{t.noScores}</p>

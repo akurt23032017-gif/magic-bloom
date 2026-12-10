@@ -5,6 +5,7 @@
 CREATE TABLE IF NOT EXISTS players (
   id            TEXT PRIMARY KEY,
   player_name   TEXT NOT NULL DEFAULT 'Oyuncu',
+  email         TEXT,
   level         INTEGER NOT NULL DEFAULT 1,
   stars         INTEGER NOT NULL DEFAULT 0,
   gems          INTEGER NOT NULL DEFAULT 0,
@@ -16,6 +17,9 @@ CREATE TABLE IF NOT EXISTS players (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Mevcut tablolara yeni kolonlar (idempotent)
+ALTER TABLE players ADD COLUMN IF NOT EXISTS email TEXT;
 
 -- Global leaderboard (her bölüm bitişinde satır eklenir)
 CREATE TABLE IF NOT EXISTS leaderboard_entries (

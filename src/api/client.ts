@@ -3,9 +3,12 @@
  * - game-api: oyuncu profili, global leaderboard, skor gönderimi
  * - aiproxy: AI ipucu / koçluk / pet tavsiyesi (streaming)
  *
- * Tüm istekler başarısız olursa oyun sessizce localStorage moduna düşer,
- * böylece uygulama offline / backend'e ulaşılamadığında da çalışmaya devam eder.
+ * Tüm istekler Authorization: Bearer <JWT> ile yapılır (Neon Managed Auth).
+ * Başarısız olursa oyun sessizce localStorage moduna düşer, böylece uygulama
+ * offline / backend'e ulaşılamadığında da çalışmaya devam eder.
  */
+
+import { getAuthToken } from './auth';
 
 const GAME_API_BASE =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_GAME_API_URL ||
@@ -48,6 +51,7 @@ export interface LeaderboardRow {
 export interface PlayerProfile {
   id: string;
   player_name: string;
+  email: string;
   level: number;
   stars: number;
   gems: number;
@@ -56,6 +60,16 @@ export interface PlayerProfile {
   games_played: number;
   language: string;
   active_pet_id: string | null;
+}
+
+/** Yetkilendirme başlığı hazırlar. Giriş yoksa null döner. */
+async function authHeaders(): Promise<Record<string, string> | null> {
+  const token = await getAuthToken();
+  if (!token) return null;
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  };
 }
 
 /** Oyuncu profilini sunucuya kaydet/güncelle */
@@ -70,10 +84,12 @@ export async function syncPlayer(profile: {
   activePetId: string;
 }): Promise<boolean> {
   try {
+    const headers = await authHeaders();
+    if (!headers) return false; // giriş yoksa sunucuya gönderme
     const res = await fetch(`${GAME_API_BASE}/player`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: getPlayerId(), playerName: getPlayerName(), ...profile }),
+      headers,
+      body: JSON.stringify(profile),
     });
     return res.ok;
   } catch {
@@ -96,16 +112,12 @@ export async function fetchLeaderboard(limit = 10): Promise<LeaderboardRow[] | n
 /** Bölüm bitince skoru sunucuya gönder */
 export async function submitScore(score: number, level: number, stars: number): Promise<boolean> {
   try {
+    const headers = await authHeaders();
+    if (!headers) return false;
     const res = await fetch(`${GAME_API_BASE}/score`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        playerId: getPlayerId(),
-        playerName: getPlayerName(),
-        score,
-        level,
-        stars,
-      }),
+      headers,
+      body: JSON.stringify({ score, level, stars }),
     });
     return res.ok;
   } catch {
@@ -136,14 +148,22 @@ export type AIRequestType = "hint" | "coach" | "pet" | "custom";
 /**
  * Kısa ömürlü (60 sn) AI erişim token'ı alır.
  * Gizli anahtar sunucuda kalır; tarayıcıya sadece imzalı token verilir.
+ * Giriş (JWT) zorunludur.
  */
 async function getAIToken(): Promise<string> {
+  const headers = await authHeaders();
+  if (!headers) {
+    throw new Error("401: Oturum açmanız gerekiyor");
+  }
   const res = await fetch(`${GAME_API_BASE}/ai-token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ playerId: getPlayerId() }),
+    headers,
+    body: JSON.stringify({}),
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error("401: Oturum açmanız gerekiyor");
+    }
     throw new Error(`Token alınamadı (${res.status})`);
   }
   const data = await res.json();
@@ -163,25 +183,28 @@ export async function askAI(
 ): Promise<string> {
   // Her istek için yeni token al (token 60 sn geçerli)
   const token = await getAIToken();
+  const auth = await authHeaders();
+  if (!auth) throw new Error("401: Oturum açmanız gerekiyor");
 
   const res = await fetch(`${AI_API_BASE}/ask`, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
+      ...auth,
       "X-AI-Token": token,
     },
     body: JSON.stringify({
       type,
       payload,
       language,
-      playerId: getPlayerId(),
     }),
   });
 
   if (!res.ok || !res.body) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("401: Oturum geçersiz, tekrar giriş yapın");
+    }
     throw new Error(`AI isteği başarısız (${res.status})`);
   }
-
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -192,7 +215,6 @@ export async function askAI(
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
 
-    // SSE: "data: {...}\n\n" satırları
     const lines = buffer.split("\n");
     buffer = lines.pop() ?? "";
 
@@ -201,7 +223,6 @@ export async function askAI(
       if (!trimmed.startsWith("data:")) continue;
       const payloadStr = trimmed.slice(5).trim();
       if (!payloadStr || payloadStr === "[DONE]") continue;
-
       try {
         const evt = JSON.parse(payloadStr);
         if (evt.type === "text-delta" && typeof evt.delta === "string") {
@@ -209,7 +230,7 @@ export async function askAI(
           onDelta?.(evt.delta);
         }
       } catch {
-        // parse edilemeyen satırları yoksay
+        // parse edilemeyen satirlari yoksay
       }
     }
   }
@@ -217,7 +238,7 @@ export async function askAI(
   return full;
 }
 
-/** Backend erişilebilir mi? */
+/** Backend erisilebilir mi? */
 export async function isBackendOnline(): Promise<boolean> {
   try {
     const res = await fetch(`${GAME_API_BASE}/health`, {
