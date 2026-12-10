@@ -53,6 +53,16 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_player ON ai_usage (player_id);
 
+-- Hız sınırı (rate limit) sayaçları
+-- key: örn. "ai_token:<ip>" veya "ai_call:<playerId>"
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key          TEXT PRIMARY KEY,
+  count        INTEGER NOT NULL DEFAULT 0,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits (window_start);
+
 -- Günlül ödül / günlük aktivite takibi
 CREATE TABLE IF NOT EXISTS daily_activity (
   player_id    TEXT NOT NULL,

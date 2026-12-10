@@ -79,9 +79,18 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
         setResponse((prev) => prev + chunk);
       });
       if (!full.trim()) setResponse(fallbackText);
-    } catch {
-      // Backend'e ulaşılamazsa yerel ipucu göster
-      setResponse(fallbackText);
+    } catch (err) {
+      // Backend'e ulaşılamazsa veya limit varsa yerel ipucu göster
+      const message = (err as Error).message || '';
+      if (message.includes('429') || message.includes('Token')) {
+        setResponse(
+          lang === 'tr'
+            ? '⏳ AI kullanım limitine ulaşıldı, biraz sonra tekrar dene. Şimdilik bir ipucu: ' + fallbackText
+            : '⏳ AI usage limit reached, try again later. For now: ' + fallbackText
+        );
+      } else {
+        setResponse(fallbackText);
+      }
     } finally {
       setLoading(false);
     }

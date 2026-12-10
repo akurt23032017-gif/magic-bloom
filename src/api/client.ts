@@ -134,6 +134,24 @@ export async function fetchLevelScores(): Promise<
 export type AIRequestType = "hint" | "coach" | "pet" | "custom";
 
 /**
+ * Kısa ömürlü (60 sn) AI erişim token'ı alır.
+ * Gizli anahtar sunucuda kalır; tarayıcıya sadece imzalı token verilir.
+ */
+async function getAIToken(): Promise<string> {
+  const res = await fetch(`${GAME_API_BASE}/ai-token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ playerId: getPlayerId() }),
+  });
+  if (!res.ok) {
+    throw new Error(`Token alınamadı (${res.status})`);
+  }
+  const data = await res.json();
+  if (!data.token) throw new Error("Token alınamadı");
+  return data.token;
+}
+
+/**
  * AI'dan yanıt alır. SSE stream'i okuyup metni biriktirir.
  * @param onDelta her parça geldiğinde çağrılır (canlı yazı efekti için)
  */
@@ -143,9 +161,15 @@ export async function askAI(
   language: string,
   onDelta?: (chunk: string) => void
 ): Promise<string> {
+  // Her istek için yeni token al (token 60 sn geçerli)
+  const token = await getAIToken();
+
   const res = await fetch(`${AI_API_BASE}/ask`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-AI-Token": token,
+    },
     body: JSON.stringify({
       type,
       payload,

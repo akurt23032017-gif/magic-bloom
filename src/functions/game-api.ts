@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
+import { getSecret, issueToken } from "./shared/auth";
+import { consume, getClientIp } from "./shared/rateLimit";
 
 // Neon Postgres üzerinde çalışan oyun verisi API'si.
 // Oyuncu profilleri, global leaderboard ve bölüm skorları burada yönetilir.
@@ -20,6 +22,74 @@ const corsHeaders: Record<string, string> = {
 };
 
 app.options("*", (c) => c.body(null, 204, corsHeaders));
+
+// Güvenlik limitleri
+const MAX_TOKEN_ISSUES_PER_IP = 20; // IP başına saatlik token alma
+const MAX_TOKEN_ISSUES_PER_PLAYER = 30; // oyuncu başına saatlik token alma
+const MAX_SCORE_SUBMITS_PER_MINUTE = 10; // dakika başına skor gönderimi
+
+/**
+ * Kısa ömürlü AI erişim token'ı üretir (60 saniye geçerli).
+ * Gizli anahtar yalnızca sunucuda kalır; tarayıcıya sadece imzalı token verilir.
+ */
+app.post("/ai-token", async (c) => {
+  const ip = getClientIp(c.req.raw);
+
+  try {
+    // IP başına hız sınırı
+    const ipLimit = await consume(
+      pool,
+      `ai_token_ip:${ip}`,
+      MAX_TOKEN_ISSUES_PER_IP,
+      3600
+    );
+    if (!ipLimit.allowed) {
+      return c.json(
+        { error: "Çok fazla istek gönderildi. Lütfen bekleyin." },
+        429,
+        { ...corsHeaders, "Retry-After": String(ipLimit.retryAfterSeconds) }
+      );
+    }
+  } catch (e) {
+    console.error("token rate limit failed:", (e as Error).message);
+    return c.json({ error: "İstek kontrol edilemedi" }, 500, corsHeaders);
+  }
+
+  const body = await c.req.json().catch(() => ({}));
+  const playerId = String(body.playerId || "").trim();
+  if (!playerId || playerId.length > 64) {
+    return c.json({ error: "playerId gerekli" }, 400, corsHeaders);
+  }
+
+  try {
+    // Oyuncu başına hız sınırı
+    const playerLimit = await consume(
+      pool,
+      `ai_token_player:${playerId}`,
+      MAX_TOKEN_ISSUES_PER_PLAYER,
+      3600
+    );
+    if (!playerLimit.allowed) {
+      return c.json(
+        { error: "AI kullanım limitine ulaşıldı." },
+        429,
+        { ...corsHeaders, "Retry-After": String(playerLimit.retryAfterSeconds) }
+      );
+    }
+
+    const secret = getSecret();
+    const token = issueToken(playerId, secret);
+
+    return c.json(
+      { token, expiresIn: 60 },
+      200,
+      { ...corsHeaders, "Cache-Control": "no-store" }
+    );
+  } catch (e) {
+    console.error("token issue failed:", (e as Error).message);
+    return c.json({ error: "Token üretilemedi" }, 500, corsHeaders);
+  }
+});
 
 /** Sağlık kontrolü */
 app.get("/health", (c) =>
@@ -108,6 +178,27 @@ app.post("/score", async (c) => {
   const playerName = String(b.playerName || "Oyuncu").slice(0, 24);
   const level = Number(b.level) || 1;
   const stars = Number(b.stars) || 0;
+
+  // Hız sınırı: dakikada en fazla 10 skor gönderimi (bot/spam koruması)
+  try {
+    const ip = getClientIp(c.req.raw);
+    const limit = await consume(
+      pool,
+      `score_submit:${ip}`,
+      MAX_SCORE_SUBMITS_PER_MINUTE,
+      60
+    );
+    if (!limit.allowed) {
+      return c.json(
+        { error: "Çok fazla skor gönderildi." },
+        429,
+        { ...corsHeaders, "Retry-After": String(limit.retryAfterSeconds) }
+      );
+    }
+  } catch (e) {
+    console.error("score rate limit failed:", (e as Error).message);
+    return c.json({ error: "İstek kontrol edilemedi" }, 500, corsHeaders);
+  }
 
   try {
     // Leaderboard kaydı
