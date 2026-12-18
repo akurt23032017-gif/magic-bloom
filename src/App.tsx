@@ -24,13 +24,21 @@ import { DailyRewardModal } from './components/DailyRewardModal';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { AICoachModal, type AICoachMode } from './components/AICoachModal';
 import { AuthModal, type AuthMode } from './components/AuthModal';
+import { PremiumModal } from './components/PremiumModal';
 import type { SessionUser } from './components/UserMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { nativeStore } from './game/nativeMonetization';
 import { sounds } from './audio';
 import { getTodayReward } from './data/dailyRewards';
 import { addLeaderboardEntry } from './data/leaderboard';
 import { syncPlayer, submitScore, getPlayerId, setPlayerName } from './api/client';
 import { getSessionUser } from './api/auth';
+import {
+  fetchSubscriptionStatus,
+  readCheckoutResult,
+  verifyPurchase,
+  type SubscriptionStatus,
+} from './api/payments';
 
 export default function App() {
   // State management with local storage persistence
@@ -85,6 +93,8 @@ export default function App() {
   const [showAuth, setShowAuth] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [showPremium, setShowPremium] = useState<boolean>(false);
+  const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
 
   // Restore session on mount
   useEffect(() => {
@@ -96,6 +106,45 @@ export default function App() {
       .catch(() => {})
       .finally(() => setAuthChecked(true));
   }, []);
+
+  // Abonelik durumunu yükle
+  // Native store / AdMob SDK init (no-op on web).
+  useEffect(() => {
+    void nativeStore.init().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setSubscription(null);
+      return;
+    }
+    fetchSubscriptionStatus()
+      .then(setSubscription)
+      .catch(() => {});
+  }, [user]);
+
+  // Ödeme dönüşü: satın alımı doğrula ve ödülleri ver
+  useEffect(() => {
+    const result = readCheckoutResult();
+    if (result.status !== 'success' || !result.sessionId) return;
+
+    // Ürün ID'sini session storage'dan al (checkout başlangıcında saklanır)
+    const productId = sessionStorage.getItem('magic_bloom_purchase_product');
+    sessionStorage.removeItem('magic_bloom_purchase_product');
+    if (!productId) return;
+
+    verifyPurchase(result.sessionId, productId, result.provider || undefined).then((res) => {
+      if (res?.ok) {
+        handleUpdateStats({
+          gems: stats.gems + (res.gems ?? 0),
+          coins: stats.coins + (res.coins ?? 0),
+        });
+        sounds.playVictory();
+        fetchSubscriptionStatus().then(setSubscription).catch(() => {});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
   // Check daily reward on mount
   useEffect(() => {
@@ -370,6 +419,15 @@ export default function App() {
           <ShopScreen
             stats={stats}
             onUpdateStats={handleUpdateStats}
+            onOpenPremium={() => {
+              if (!user) {
+                setAuthMode('signin');
+                setShowAuth(true);
+                return;
+              }
+              setShowPremium(true);
+            }}
+            isPlus={subscription?.tier === 'plus'}
           />
         )}
 
@@ -477,6 +535,23 @@ export default function App() {
         />
       )}
 
+      {/* Premium Shop Modal */}
+      {showPremium && (
+        <PremiumModal
+          open={showPremium}
+          language={stats.language}
+          onClose={() => setShowPremium(false)}
+          onReward={(gems, coins) => {
+            handleUpdateStats({
+              gems: stats.gems + gems,
+              coins: stats.coins + coins,
+            });
+            sounds.playVictory();
+            fetchSubscriptionStatus().then(setSubscription).catch(() => {});
+          }}
+        />
+      )}
+
       {/* Auth Modal */}
       {showAuth && (
         <AuthModal
@@ -513,6 +588,7 @@ export default function App() {
             energy: stats.energy,
           }}
           onClose={() => setAiCoachMode(null)}
+          isPlus={subscription?.tier === 'plus' || nativeStore.plus}
           isAuthenticated={!!user}
           onRequireAuth={() => {
             setAuthMode('signin');

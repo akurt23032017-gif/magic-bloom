@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Sparkles, Lightbulb, Heart, MessageCircle, X, Loader2, LogIn } from 'lucide-react';
 import { askAI, type AIRequestType } from '../api/client';
 import { sounds } from '../audio';
+import { isNative, nativeStore } from '../game/nativeMonetization';
 
 export type AICoachMode = 'hint' | 'coach' | 'pet';
 
@@ -16,6 +17,8 @@ interface AICoachModalProps {
   isAuthenticated?: boolean;
   /** Giriş modalını aç */
   onRequireAuth?: () => void;
+  /** Plus abonesi ipucu için reklam izlemek zorunda değil */
+  isPlus?: boolean;
 }
 
 const MODE_CONFIG: Record<AICoachMode, { icon: React.ElementType; title: Record<string, string>; cta: Record<string, string> }> = {
@@ -62,6 +65,7 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
   onClose,
   isAuthenticated = true,
   onRequireAuth,
+  isPlus = false,
 }) => {
   const [response, setResponse] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -80,6 +84,23 @@ export const AICoachModal: React.FC<AICoachModalProps> = ({
     if (!isAuthenticated) {
       onRequireAuth?.();
       return;
+    }
+
+    // Native builds: a free player watches one rewarded ad per AI hint.
+    // Plus subscribers and the web build keep the existing flow.
+    if (mode === 'hint' && isNative() && !isPlus && !nativeStore.plus) {
+      setLoading(true);
+      const rewarded = await nativeStore.watchRewardedHint();
+      setLoading(false);
+      if (!rewarded) {
+        setResponse(
+          lang === 'tr'
+            ? 'İpucu almak için reklamı izlemen gerekiyor.'
+            : 'Watch the ad to get your hint.'
+        );
+        setAsked(true);
+        return;
+      }
     }
 
     setLoading(true);

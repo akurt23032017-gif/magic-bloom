@@ -27,6 +27,7 @@ app.options("*", (c) => c.body(null, 204, corsHeaders));
 // Güvenlik limitleri
 const MAX_TOKEN_ISSUES_PER_IP = 20; // IP başına saatlik token alma
 const MAX_TOKEN_ISSUES_PER_USER = 30; // kullanıcı hesabı başına saatlik token alma
+const MAX_TOKEN_ISSUES_PER_USER_PLUS = 200; // premium (Plus) hesap başına saatlik token
 const MAX_SCORE_SUBMITS_PER_MINUTE = 10; // dakika başına skor gönderimi
 
 /**
@@ -70,11 +71,19 @@ app.post("/ai-token", async (c) => {
   }
 
   try {
+    // Premium (Plus) kullanıcılar daha yüksek limite sahiptir
+    const { rows: quotaRows } = await pool.query(
+      `SELECT unlimited FROM ai_quotas WHERE user_id = $1`,
+      [playerId]
+    );
+    const isPlus = quotaRows[0]?.unlimited === true;
+    const tokenLimit = isPlus ? MAX_TOKEN_ISSUES_PER_USER_PLUS : MAX_TOKEN_ISSUES_PER_USER;
+
     // Kullanıcı (hesap) başına hız sınırı
     const playerLimit = await consume(
       pool,
       `ai_token_user:${playerId}`,
-      MAX_TOKEN_ISSUES_PER_USER,
+      tokenLimit,
       3600
     );
     if (!playerLimit.allowed) {

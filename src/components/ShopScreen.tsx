@@ -4,13 +4,23 @@ import { sounds } from '../audio';
 import { Gem, Coins, Sparkles, Gift, Crown, Check, Zap } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
+import { isNative, nativeStore, PRODUCTS } from '../game/nativeMonetization';
 
 interface ShopScreenProps {
   stats: UserStats;
   onUpdateStats: (newStats: Partial<UserStats>) => void;
+  /** Premium mağazayı aç */
+  onOpenPremium?: () => void;
+  /** Kullanıcı Plus aboneliğinde mi? */
+  isPlus?: boolean;
 }
 
-export const ShopScreen: React.FC<ShopScreenProps> = ({ stats, onUpdateStats }) => {
+export const ShopScreen: React.FC<ShopScreenProps> = ({
+  stats,
+  onUpdateStats,
+  onOpenPremium,
+  isPlus = false,
+}) => {
   const [dailyClaimed, setDailyClaimed] = useState<boolean>(false);
   const tr = stats.language === 'tr';
 
@@ -30,7 +40,17 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({ stats, onUpdateStats }) 
     });
   };
 
-  const handleBuyGems = (amount: number, bonusCoins: number) => {
+  const handleBuyGems = async (amount: number, bonusCoins: number) => {
+    if (isNative()) {
+      const product = PRODUCTS.find((p) => p.gems === amount);
+      if (product) {
+        const result = await nativeStore.buy(product.id);
+        if (!result.ok) {
+          alert(result.error || 'Purchase failed');
+          return;
+        }
+      }
+    }
     sounds.playSpeedUp();
     confetti({
       particleCount: 50,
@@ -45,6 +65,57 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({ stats, onUpdateStats }) 
 
   return (
     <div className="relative w-full min-h-[calc(100dvh-168px)] mt-20 px-4 sm:px-6 pb-28 pt-2 max-w-2xl mx-auto flex flex-col gap-6 select-none">
+      {/* Premium Plus Banner */}
+      {onOpenPremium && (
+        <motion.button
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          onClick={() => {
+            sounds.playTap();
+            onOpenPremium();
+          }}
+          className={`relative overflow-hidden rounded-3xl border p-5 text-left shadow-2xl transition-transform hover:scale-[1.02] ${
+            isPlus
+              ? 'border-[#4ADE80]/50 bg-gradient-to-r from-[#4ADE80]/20 to-transparent'
+              : 'border-[#FFD700]/40 bg-gradient-to-r from-[#FFD700]/15 via-[#9B59B6]/15 to-transparent'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div
+                className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg ${
+                  isPlus
+                    ? 'bg-[#4ADE80] text-[#002113]'
+                    : 'bg-gradient-to-br from-[#FFD700] to-[#FF8C00] text-[#301400]'
+                }`}
+              >
+                {isPlus ? <Check size={28} /> : <Crown size={28} className="text-white" />}
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-white flex items-center gap-1.5">
+                  Magic Bloom Plus
+                  {isPlus && (
+                    <span className="rounded bg-[#4ADE80]/25 px-2 py-0.5 text-[10px] font-bold text-[#4ADE80]">
+                      AKTİF
+                    </span>
+                  )}
+                </h3>
+                <p className="text-xs text-[#cbc3d7]">
+                  {isPlus
+                    ? 'Sınırsız AI ipucu & reklamsız oynama'
+                    : 'Sınırsız AI ipucu • Reklamsız • Özel petler'}
+                </p>
+              </div>
+            </div>
+            {!isPlus && (
+              <div className="flex-none rounded-full bg-[#FFD700] px-4 py-2 text-xs font-black uppercase text-[#301400]">
+                {stats.language === 'tr' ? 'Upgrade' : 'Upgrade'}
+              </div>
+            )}
+          </div>
+        </motion.button>
+      )}
+
       {/* Daily Gift Banner */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}

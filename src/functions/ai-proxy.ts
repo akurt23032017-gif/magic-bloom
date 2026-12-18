@@ -86,42 +86,55 @@ app.post("/ask", async (c) => {
   try {
     const ip = getClientIp(c.req.raw);
 
-    const perHour = await consume(
-      pool,
-      `ai_call_hour:${playerId}`,
-      MAX_AI_CALLS_PER_HOUR,
-      3600
+    // Abonelik durumuna göre limitler (Plus = sınırsız)
+    const { rows: quotaRows } = await pool.query(
+      `SELECT q.hourly_limit, q.daily_limit, q.unlimited
+         FROM ai_quotas q WHERE q.user_id = $1`,
+      [playerId]
     );
-    if (!perHour.allowed) {
-      return c.json(
-        { error: "Saatlik AI kullanım limitine ulaşıldı. Lütfen biraz sonra tekrar deneyin." },
-        429,
-        {
-          ...corsHeaders,
-          "Retry-After": String(perHour.retryAfterSeconds),
-        }
+    const quota = quotaRows[0];
+    const unlimited = quota?.unlimited === true;
+    const hourlyLimit = quota?.hourly_limit ?? MAX_AI_CALLS_PER_HOUR;
+    const dailyLimit = quota?.daily_limit ?? MAX_AI_CALLS_PER_DAY;
+
+    if (!unlimited) {
+      const perHour = await consume(
+        pool,
+        `ai_call_hour:${playerId}`,
+        hourlyLimit,
+        3600
       );
+      if (!perHour.allowed) {
+        return c.json(
+          { error: "Saatlik AI kullanım limitine ulaşıldı. Lütfen biraz sonra tekrar deneyin." },
+          429,
+          {
+            ...corsHeaders,
+            "Retry-After": String(perHour.retryAfterSeconds),
+          }
+        );
+      }
+
+      const perDay = await consume(
+        pool,
+        `ai_call_day:${playerId}`,
+        dailyLimit,
+        86400
+      );
+      if (!perDay.allowed) {
+        return c.json(
+          { error: "Günlük AI kullanım limitine ulaşıldı." },
+          429,
+          {
+            ...corsHeaders,
+            "Retry-After": String(perDay.retryAfterSeconds),
+          }
+        );
+      }
     }
 
-    const perDay = await consume(
-      pool,
-      `ai_call_day:${playerId}`,
-      MAX_AI_CALLS_PER_DAY,
-      86400
-    );
-    if (!perDay.allowed) {
-      return c.json(
-        { error: "Günlük AI kullanım limitine ulaşıldı." },
-        429,
-        {
-          ...corsHeaders,
-          "Retry-After": String(perDay.retryAfterSeconds),
-        }
-      );
-    }
-
-    // IP bazlı ek koruma
-    const perIp = await consume(pool, `ai_call_ip:${ip}`, 120, 3600);
+    // IP bazlı ek koruma (premium kullanıcılar dahil, daha yüksek limit)
+    const perIp = await consume(pool, `ai_call_ip:${ip}`, unlimited ? 600 : 120, 3600);
     if (!perIp.allowed) {
       return c.json(
         { error: "Ağ üzerinden çok fazla istek gönderildi." },
