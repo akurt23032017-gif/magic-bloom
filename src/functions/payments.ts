@@ -48,12 +48,23 @@ function safeEqual(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** HMAC-SHA256 webhook imzası doğrulaması (sha256=<hex> veya <hex> kabul eder). */
+/**
+ * HMAC-SHA256 webhook imzası doğrulaması.
+ * Shopier `Shopier-Signature` başlığını ham gövde üzerinden hex veya base64
+ * olarak gönderir; diğer sağlayıcılar `sha256=<hex>` veya `<hex>` kullanabilir.
+ * Kaynak: developer.shopier.com/reference/webhook-configuration
+ */
 function verifyHmacSignature(raw: string, header: string, secret: string): boolean {
-  const hex = header.replace(/^sha256=/i, "").trim();
-  if (!/^[a-f0-9]{64}$/i.test(hex)) return false;
-  const expected = createHmac("sha256", secret).update(raw).digest();
-  return safeEqual(expected, Buffer.from(hex, "hex"));
+  const value = header.replace(/^sha256=/i, "").trim();
+  if (!value) return false;
+  const digest = createHmac("sha256", secret).update(raw, "utf8").digest();
+  if (/^[a-f0-9]{64}$/i.test(value)) {
+    return safeEqual(digest, Buffer.from(value, "hex"));
+  }
+  if (/^[A-Za-z0-9+/]{43}=?$/.test(value)) {
+    return safeEqual(digest.toString("base64"), value);
+  }
+  return false;
 }
 
 const pool = new Pool({
@@ -748,8 +759,9 @@ app.post("/webhook/:provider", async (c) => {
       return c.json({ error: `${provider} webhook gizli anahtarı tanımlı değil` }, 500, corsHeaders);
     }
     const signature =
-      c.req.header("x-payment-signature") ||
+      c.req.header("shopier-signature") ||
       c.req.header(`x-${provider}-signature`) ||
+      c.req.header("x-payment-signature") ||
       c.req.header("x-signature") ||
       "";
     if (!verifyHmacSignature(raw, signature, webhookSecret)) {
