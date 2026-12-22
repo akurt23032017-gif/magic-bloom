@@ -3,7 +3,7 @@ import { UserStats, LanguageCode } from '../types';
 import { sounds } from '../audio';
 import { ASSETS } from '../data/mockData';
 import { getT, LOCALE_OPTIONS, LOCALE_TRANSLATION_STATUS } from '../i18n';
-import { Volume2, VolumeX, Music, Smartphone, X, RotateCcw, Globe, BookOpen, Heart } from 'lucide-react';
+import { Volume2, VolumeX, Music, Smartphone, X, RotateCcw, Globe, BookOpen, Heart, ExternalLink } from 'lucide-react';
 import { motion } from 'motion/react';
 
 interface SettingsModalProps {
@@ -197,12 +197,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="text-[11px] text-white/70 leading-relaxed">
               {stats.language === 'tr'
-                ? 'Oyun reklamsızdır; sponsorluk ve ödeme Pocketsflow, Shopier, Kelviq, Gumroad üzerinden alınır. Sahte ödeme veya "ödendi" durumu yoktur.'
-                : 'The game is ad-free; sponsorship and payments are handled by Pocketsflow, Shopier, Kelviq and Gumroad. No fake payment or "paid" state exists.'}
+                ? 'Oyun ücretsiz ve reklamsızdır. Gönüllü sponsorluk Pocketsflow, Shopier, Kelviq ve Gumroad üzerinden alınır. Sözleşme onayı olmadan ödeme başlatılmaz; "ödendi" durumu yalnızca sağlayıcı doğrulamasıyla kaydedilir.'
+                : 'The game is free and ad-free. Voluntary sponsorship is handled via Pocketsflow, Shopier, Kelviq and Gumroad. Checkout requires agreement consent; "paid" status is recorded only after provider verification.'}
             </p>
-            <a href="/sponsor-agreement.html" target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-bold text-[#fbbf24] underline">
-              {stats.language === 'tr' ? 'Tam sözleşmeyi oku →' : 'Read full agreement →'}
-            </a>
+            <div className="flex flex-col gap-2">
+              <a href="/sponsor.html" target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#1a1408] bg-gradient-to-r from-[#d4af37] to-[#ffd700] rounded-xl py-2.5">
+                {stats.language === 'tr' ? 'Sözleşmeyi onayla ve destek ol' : 'Accept agreement & sponsor'}
+                <ExternalLink size={13} />
+              </a>
+              <a href="/sponsor-agreement.html" target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-bold text-[#fbbf24] underline">
+                {stats.language === 'tr' ? 'Tam sözleşmeyi oku →' : 'Read full agreement →'}
+              </a>
+            </div>
           </div>
         </div>
       )}

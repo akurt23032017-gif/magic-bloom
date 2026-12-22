@@ -9,8 +9,8 @@ import { isNative, nativeStore, PRODUCTS } from '../game/nativeMonetization';
 interface ShopScreenProps {
   stats: UserStats;
   onUpdateStats: (newStats: Partial<UserStats>) => void;
-  /** Premium mağazayı aç */
-  onOpenPremium?: () => void;
+  /** Ödeme akışını aç (ürün ID'siyle) */
+  onOpenPremium?: (productId?: string) => void;
   /** Kullanıcı Plus aboneliğinde mi? */
   isPlus?: boolean;
 }
@@ -40,27 +40,32 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     });
   };
 
-  const handleBuyGems = async (amount: number, bonusCoins: number) => {
+  const handleBuyGems = async (productId: string, amount: number, bonusCoins: number) => {
     if (isNative()) {
-      const product = PRODUCTS.find((p) => p.gems === amount);
+      // Native mağazada RevenueCat gerçek satın alma yapar; ödül doğrulanınca verilir
+      const product = PRODUCTS.find((p) => p.id === productId);
       if (product) {
         const result = await nativeStore.buy(product.id);
         if (!result.ok) {
-          alert(result.error || 'Purchase failed');
+          if (!result.cancelled) alert(result.error || 'Purchase failed');
           return;
         }
       }
+      sounds.playSpeedUp();
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+      onUpdateStats({ gems: stats.gems + amount, coins: stats.coins + bonusCoins });
+      return;
     }
-    sounds.playSpeedUp();
-    confetti({
-      particleCount: 50,
-      spread: 60,
-      origin: { y: 0.7 },
-    });
-    onUpdateStats({
-      gems: stats.gems + amount,
-      coins: stats.coins + bonusCoins,
-    });
+
+    // Web: gerçek ödeme sağlayıcısına yönlendir; ödül yalnızca webhook onayıyla verilir
+    if (onOpenPremium) {
+      sounds.playTap();
+      onOpenPremium(productId);
+      return;
+    }
+    alert(tr
+      ? 'Ödeme sağlayıcısı yapılandırılmadı; ücretsiz ödül verilmez.'
+      : 'Payment provider not configured; no free gems are granted.');
   };
 
   return (
@@ -158,12 +163,12 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
           {[
-            { gems: 250, coins: 500, label: 'Pouch of Gems', popular: false },
-            { gems: 650, coins: 1500, label: 'Chest of Gems', popular: true },
-            { gems: 1500, coins: 4000, label: 'Vault of Wonders', popular: false },
-          ].map((pack, idx) => (
+            { id: 'gems_small', gems: 100, coins: 500, label: 'Pouch of Gems', popular: false },
+            { id: 'gems_medium', gems: 350, coins: 1500, label: 'Chest of Gems', popular: true },
+            { id: 'gems_large', gems: 900, coins: 4000, label: 'Vault of Wonders', popular: false },
+          ].map((pack) => (
             <motion.div
-              key={idx}
+              key={pack.id}
               whileHover={{ scale: 1.03 }}
               className={`glass-panel bg-[#331566]/70 rounded-2xl p-4 flex flex-col items-center text-center border relative ${
                 pack.popular ? 'border-[#7afac0] ring-2 ring-[#7afac0]/30' : 'border-white/15'
@@ -190,10 +195,10 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               </div>
 
               <button
-                onClick={() => handleBuyGems(pack.gems, pack.coins)}
+                onClick={() => handleBuyGems(pack.id, pack.gems, pack.coins)}
                 className="w-full py-2 bg-[#7afac0] text-[#003822] font-black text-xs rounded-full squishy-btn cursor-pointer uppercase"
               >
-                {tr ? 'ÜCRETSİZ ÖDÜLÜ AL' : 'CLAIM FREE REWARD'}
+                {tr ? 'SATIN AL' : 'BUY'}
               </button>
             </motion.div>
           ))}

@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
+import { SignJWT, importPKCS8 } from "jose";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAuthToken } from "./shared/jwt";
 import { consume, getClientIp } from "./shared/rateLimit";
-import { getSecret, issueToken } from "./shared/auth";
 
 /**
  * Ödeme & abonelik API'si.
@@ -18,7 +19,42 @@ import { getSecret, issueToken } from "./shared/auth";
  *  3) POST /redeem        -> manuel kod ile premium (havale/EFT sonrası)
  *  4) GET  /status        -> abonelik durumu
  *  5) POST /grant         -> admin tarafından manuel premium
+ *  6) GET  /providers     -> yapılandırılmış hosted sağlayıcılar
+ *
+ * Hosted sağlayıcılar: pocketsflow, shopier, kelviq, gumroad.
+ * Dönüş sayfası kanıt değildir; entitlement yalnızca imzası doğrulanmış
+ * webhook ile aktifleştirilir (sahte "ödendi" durumu engellenir).
  */
+
+const HOSTED_PROVIDERS = ["pocketsflow", "shopier", "kelviq", "gumroad"] as const;
+type HostedProvider = (typeof HOSTED_PROVIDERS)[number];
+
+const isHostedProvider = (value: string): value is HostedProvider =>
+  (HOSTED_PROVIDERS as readonly string[]).includes(value);
+
+/** Sağlayıcı + ürün için checkout URL'si (Function env üzerinden). */
+function hostedCheckoutUrl(provider: HostedProvider, productId: string): string | null {
+  const key = `${provider.toUpperCase()}_URL_${productId.toUpperCase()}`;
+  const fallback = `${provider.toUpperCase()}_CHECKOUT_URL`;
+  return process.env[key] || process.env[fallback] || null;
+}
+
+/** Her sağlayıcının webhook imza gizli anahtarı. */
+function hostedWebhookSecret(provider: HostedProvider): string | null {
+  return process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`] || null;
+}
+
+function safeEqual(a: Buffer, b: Buffer): boolean {
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** HMAC-SHA256 webhook imzası doğrulaması (sha256=<hex> veya <hex> kabul eder). */
+function verifyHmacSignature(raw: string, header: string, secret: string): boolean {
+  const hex = header.replace(/^sha256=/i, "").trim();
+  if (!/^[a-f0-9]{64}$/i.test(hex)) return false;
+  const expected = createHmac("sha256", secret).update(raw).digest();
+  return safeEqual(expected, Buffer.from(hex, "hex"));
+}
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -116,6 +152,19 @@ const PRODUCTS: Product[] = [
 ];
 
 app.get("/products", (c) => c.json({ products: PRODUCTS }, 200, corsHeaders));
+
+/** Hangi hosted sağlayıcıların ve ürünlerin yapılandırıldığını döner. */
+app.get("/providers", (c) => {
+  const providers = HOSTED_PROVIDERS.map((provider) => ({
+    id: provider,
+    configured: PRODUCTS.some((p) => Boolean(hostedCheckoutUrl(provider, p.id))),
+    webhookConfigured: Boolean(hostedWebhookSecret(provider)),
+    products: Object.fromEntries(
+      PRODUCTS.map((p) => [p.id, Boolean(hostedCheckoutUrl(provider, p.id))])
+    ),
+  }));
+  return c.json({ providers }, 200, corsHeaders);
+});
 
 // ---------------------------------------------------------------------------
 // Abonelik durumu
@@ -223,7 +272,49 @@ app.post("/checkout", async (c) => {
     console.error("checkout rate limit failed:", (e as Error).message);
   }
 
-  const provider = process.env.PAYMENT_PROVIDER || "manual";
+  const requestedProvider = String(body.provider || "").toLowerCase();
+  const provider = isHostedProvider(requestedProvider)
+    ? requestedProvider
+    : process.env.PAYMENT_PROVIDER || "manual";
+
+  // Hosted sağlayıcı (Pocketsflow / Shopier / Kelviq / Gumroad):
+  // Bekleyen ödeme oturumu oluşturulur ve gerçek checkout URL'sine yönlendirilir.
+  // Ödül/webhook ile doğrulanmadan aktifleşmez.
+  if (isHostedProvider(provider)) {
+    const checkoutUrl = hostedCheckoutUrl(provider, product.id);
+    if (!checkoutUrl) {
+      return c.json(
+        { error: `${provider} için ${product.id} ödeme bağlantısı yapılandırılmamış` },
+        503,
+        corsHeaders
+      );
+    }
+
+    const token = randomBytes(24).toString("hex");
+    await pool.query(
+      `INSERT INTO pending_checkouts (token, user_id, product_id, provider, status)
+       VALUES ($1,$2,$3,$4,'pending')`,
+      [token, user.userId, product.id, provider]
+    );
+
+    let url: string;
+    try {
+      url = new URL(checkoutUrl).toString();
+      const target = new URL(url);
+      target.searchParams.set("checkout_ref", token);
+      target.searchParams.set("user_id", user.userId);
+      target.searchParams.set("product_id", product.id);
+      url = target.toString();
+    } catch {
+      url = checkoutUrl;
+    }
+
+    return c.json(
+      { mode: "redirect", provider, url, checkoutToken: token, product },
+      200,
+      corsHeaders
+    );
+  }
 
   // Sağlayıcı yoksa manuel akış: ödeme talebi kaydedilir, admin onaylar
   if (provider === "manual") {
@@ -399,6 +490,26 @@ app.post("/verify", async (c) => {
     if (!verified) {
       return c.json({ error: "Satın alma doğrulanamadı" }, 400, corsHeaders);
     }
+  } else if (provider === "paddle" || provider === "stripe" || isHostedProvider(provider)) {
+    // Dönüş URL'sindeki işlem numarası kanıt değildir.
+    // Yalnızca imzası doğrulanmış webhook'un yazdığı 'completed' kaydı kabul edilir.
+    const { rows: confirmed } = await pool.query(
+      `SELECT id FROM purchases
+       WHERE user_id = $1 AND product_id = $2 AND provider = $3 AND provider_ref = $4 AND status = 'completed'`,
+      [user.userId, product.id, provider, providerRef]
+    );
+    if (confirmed.length === 0) {
+      return c.json(
+        { ok: false, error: "Ödeme sağlayıcısı onayı bekleniyor" },
+        202,
+        corsHeaders
+      );
+    }
+    return c.json(
+      { ok: true, alreadyProcessed: true, gems: product.gems, coins: product.coins },
+      200,
+      corsHeaders
+    );
   }
 
   // Kayıt + entitlement
@@ -476,19 +587,36 @@ async function verifyGooglePlayPurchase(
   serviceAccountJson: string
 ): Promise<boolean> {
   try {
-    const { OAuth2Client } = await import("google-auth-library");
-    const creds = JSON.parse(serviceAccountJson);
-    const client = new OAuth2Client({
-      clientId: creds.client_id,
-      clientEmail: creds.client_email,
-      privateKey: creds.private_key,
+    const creds = JSON.parse(serviceAccountJson) as {
+      client_email: string;
+      private_key: string;
+    };
+    const scope = "https://www.googleapis.com/auth/androidpublisher";
+    const key = await importPKCS8(creds.private_key, "RS256");
+    const assertion = await new SignJWT({ scope })
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer(creds.client_email)
+      .setAudience("https://oauth2.googleapis.com/token")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(key);
+
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }),
     });
-    const token = await client.getAccessToken();
+    if (!tokenRes.ok) return false;
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenData.access_token) return false;
 
     const res = await fetch(
       `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${process.env.PLAY_PACKAGE_NAME}/purchases/products/${product.providerProductId}/tokens/${encodeURIComponent(receipt)}`,
       {
-        headers: { Authorization: `Bearer ${token.token}` },
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
       }
     );
     if (!res.ok) return false;
@@ -606,15 +734,29 @@ app.post("/grant", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Webhook (Paddle / Stripe)
+// Webhook (Pocketsflow / Shopier / Kelviq / Gumroad / Paddle / Stripe)
 // ---------------------------------------------------------------------------
 
 app.post("/webhook/:provider", async (c) => {
   const provider = c.req.param("provider");
   const raw = await c.req.text();
 
-  // Sağlayıcı imza doğrulaması
-  const secret = getSecret();
+  // Hosted sağlayıcı imza doğrulaması: gizli anahtar yoksa asla kabul edilmez
+  if (isHostedProvider(provider)) {
+    const webhookSecret = hostedWebhookSecret(provider);
+    if (!webhookSecret) {
+      return c.json({ error: `${provider} webhook gizli anahtarı tanımlı değil` }, 500, corsHeaders);
+    }
+    const signature =
+      c.req.header("x-payment-signature") ||
+      c.req.header(`x-${provider}-signature`) ||
+      c.req.header("x-signature") ||
+      "";
+    if (!verifyHmacSignature(raw, signature, webhookSecret)) {
+      return c.json({ error: "Geçersiz imza" }, 400, corsHeaders);
+    }
+  }
+
   const signature =
     c.req.header("paddle-signature") || c.req.header("stripe-signature") || "";
 
@@ -632,7 +774,7 @@ app.post("/webhook/:provider", async (c) => {
     if (!paddleSecret) {
       return c.json({ error: "Webhook yapılandırılmamış" }, 500, corsHeaders);
     }
-    if (!verifyPaddleSignature(raw, signature, paddleSecret)) {
+    if (!(await verifyPaddleSignature(raw, signature, paddleSecret))) {
       return c.json({ error: "Geçersiz imza" }, 400, corsHeaders);
     }
   }
@@ -668,6 +810,11 @@ app.post("/webhook/:provider", async (c) => {
 });
 
 async function handleWebhook(provider: string, event: Record<string, unknown>) {
+  if (isHostedProvider(provider)) {
+    await handleHostedWebhook(provider, event);
+    return;
+  }
+
   const data = (event.data ?? {}) as Record<string, unknown>;
 
   // Paddle transaction.completed
@@ -717,6 +864,126 @@ async function handleWebhook(provider: string, event: Record<string, unknown>) {
   }
 }
 
+/**
+ * Pocketsflow / Shopier / Kelviq / Gumroad webhook'u.
+ *
+ * İmza doğrulandıktan sonra çalışır. Sağlayıcılar alan adları farklı olabildiği
+ * için yaygın anahtar isimlerinden (event_id, payment_id, order_id, sale_id,
+ * checkout_ref, metadata...) eşleştirme yapılır. Yeni bir sağlayıcı alan adı
+ * eklenirse yalnızca bu fonksiyon güncellenir.
+ */
+async function handleHostedWebhook(
+  provider: HostedProvider,
+  event: Record<string, unknown>
+): Promise<void> {
+  const payload =
+    (event.data && typeof event.data === "object"
+      ? (event.data as Record<string, unknown>)
+      : event) ?? {};
+
+  const status = String(
+    event.status ?? payload.status ?? event.event_type ?? payload.event_type ?? ""
+  ).toLowerCase();
+  const paid = /^(completed|paid|succeeded|success|approved|active|payment_completed|sale_created|order_completed)$/i.test(
+    status
+  );
+  if (!paid) return; // iptal/iade/bekleyen olayları ödül vermeden geç
+
+  const metadata = (payload.metadata ?? event.metadata ?? {}) as Record<string, unknown>;
+  const checkoutRef = String(
+    payload.checkout_ref ?? event.checkout_ref ?? metadata.checkout_ref ?? ""
+  );
+
+  const providerRef = String(
+    payload.transaction_id ??
+      payload.payment_id ??
+      payload.order_id ??
+      payload.sale_id ??
+      payload.id ??
+      event.id ??
+      ""
+  );
+  if (!providerRef) return;
+
+  let userId = String(
+    payload.user_id ?? event.user_id ?? metadata.user_id ?? ""
+  );
+  let productId = String(
+    payload.product_id ?? event.product_id ?? metadata.product_id ?? ""
+  );
+
+  // Önce imzalı checkout oturumundan kullanıcı + ürün eşleştir
+  if (checkoutRef) {
+    const { rows } = await pool.query(
+      `SELECT user_id, product_id, status FROM pending_checkouts
+       WHERE token = $1 AND provider = $2`,
+      [checkoutRef, provider]
+    );
+    const pending = rows[0];
+    if (pending) {
+      if (pending.status === "completed") return; // idempotent
+      userId = String(pending.user_id);
+      productId = String(pending.product_id);
+    }
+  }
+
+  // checkout_ref yoksa sağlayıcı işlem numarasından eşleştir
+  if (!userId || !productId) {
+    const { rows } = await pool.query(
+      `SELECT user_id, product_id, status FROM pending_checkouts
+       WHERE provider = $1 AND provider_ref = $2`,
+      [provider, providerRef]
+    );
+    const pending = rows[0];
+    if (pending) {
+      if (pending.status === "completed") return;
+      userId = String(pending.user_id);
+      productId = String(pending.product_id);
+    }
+  }
+
+  const product = PRODUCTS.find((p) => p.id === productId);
+  if (!userId || !product) {
+    console.warn("hosted webhook eşleşmedi:", provider, providerRef, productId);
+    return;
+  }
+
+  await pool.query(
+    `INSERT INTO purchases (user_id, product_id, kind, amount_gems, amount_coins, price_cents, currency, provider, provider_ref, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'completed')
+     ON CONFLICT (provider, provider_ref) DO NOTHING`,
+    [
+      userId,
+      product.id,
+      product.kind,
+      product.gems,
+      product.coins,
+      product.priceCents,
+      product.currency,
+      provider,
+      providerRef,
+    ]
+  );
+
+  if (product.kind === "subscription") {
+    await activateSubscription(userId, product, provider, providerRef);
+  }
+
+  if (checkoutRef) {
+    await pool.query(
+      `UPDATE pending_checkouts SET status = 'completed', provider_ref = $1, completed_at = NOW()
+       WHERE token = $2 AND provider = $3`,
+      [providerRef, checkoutRef, provider]
+    );
+  }
+
+  await pool.query(
+    `UPDATE sponsor_agreements SET status = 'verified', provider_ref = $1
+     WHERE provider = $2 AND status = 'pending' AND (user_id = $3 OR user_id IS NULL)`,
+    [providerRef, provider, userId]
+  );
+}
+
 async function verifyStripeSignature(
   raw: string,
   signatureHeader: string,
@@ -748,13 +1015,13 @@ async function verifyStripeSignature(
   }
 }
 
-function verifyPaddleSignature(
+async function verifyPaddleSignature(
   raw: string,
   signatureHeader: string,
   secret: string
-): boolean {
+): Promise<boolean> {
   try {
-    const { createHmac, timingSafeEqual } = require("node:crypto") as typeof import("node:crypto");
+    const { createHmac, timingSafeEqual } = await import("node:crypto");
     const parts = signatureHeader.split(";").reduce<Record<string, string>>((acc, part) => {
       const [k, v] = part.split("=");
       if (k && v) acc[k] = v;

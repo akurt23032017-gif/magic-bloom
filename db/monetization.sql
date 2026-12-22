@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   user_id         TEXT PRIMARY KEY,
   tier            TEXT NOT NULL DEFAULT 'free',  -- free | plus
   status          TEXT NOT NULL DEFAULT 'active', -- active | cancelled | expired
-  provider        TEXT,                          -- paddle | stripe | play | manual
+  provider        TEXT,                          -- pocketsflow | shopier | kelviq | gumroad | paddle | stripe | play | manual
   provider_ref    TEXT,                          -- sağlayıcı işlem/özelleme ID'si
   plan_id         TEXT,                          -- örn. magic_bloom_plus_monthly
   current_period_end TIMESTAMPTZ,
@@ -70,3 +70,32 @@ CREATE TABLE IF NOT EXISTS payment_webhooks (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_webhooks_event
   ON payment_webhooks (provider, event_id);
+
+-- Bekleyen ödeme oturumları (hosted checkout: Pocketsflow / Shopier / Kelviq / Gumroad)
+-- Dönüş sayfası kanıt değildir; yalnızca doğrulanmış webhook bu kaydı tamamlar.
+CREATE TABLE IF NOT EXISTS pending_checkouts (
+  token           TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL,
+  product_id      TEXT NOT NULL,
+  provider        TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'pending', -- pending | completed | cancelled | expired
+  provider_ref    TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at    TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_checkouts_user ON pending_checkouts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pending_checkouts_provider_ref ON pending_checkouts (provider, provider_ref);
+
+-- Sponsorluk sözleşmesi dijital onay kayıtları (ödeme kanıtı değil)
+CREATE TABLE IF NOT EXISTS sponsor_agreements (
+  id                BIGSERIAL PRIMARY KEY,
+  user_id           TEXT,
+  provider          TEXT NOT NULL,
+  agreement_version TEXT NOT NULL,
+  accepted_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  provider_ref      TEXT,
+  status            TEXT NOT NULL DEFAULT 'pending' -- pending | verified | cancelled
+);
+
+CREATE INDEX IF NOT EXISTS idx_sponsor_agreements_user ON sponsor_agreements (user_id, accepted_at DESC);

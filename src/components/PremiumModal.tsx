@@ -10,6 +10,11 @@ import {
   type SubscriptionStatus,
 } from '../api/payments';
 import { sounds } from '../audio';
+import {
+  getSponsorProviders,
+  type PaymentProviderId,
+  type SponsorProvider,
+} from '../config/paymentProviders';
 
 interface PremiumModalProps {
   open: boolean;
@@ -17,6 +22,8 @@ interface PremiumModalProps {
   onClose: () => void;
   /** Satın alma sonrası ödül verilecek callback */
   onReward: (gems: number, coins: number) => void;
+  /** Mağaza'dan belirli bir ürünle açıldığında ödeme adımını hazırlar */
+  initialProductId?: string | null;
 }
 
 const TEXT = {
@@ -41,6 +48,9 @@ const TEXT = {
     bonusGems: 'Ayda +1.500 gem',
     cancel: 'Vazgeç',
     secure: 'Güvenli ödeme',
+    chooseProvider: 'Ödeme sağlayıcısı seçin',
+    noProvider: 'Henüz yapılandırılmış ödeme sağlayıcısı yok.',
+    awaitingVerification: 'Ödeme alındıktan sonra ödül sağlayıcı onayıyla otomatik aktifleşir.',
   },
   en: {
     title: 'Magic Bloom Plus',
@@ -63,6 +73,9 @@ const TEXT = {
     bonusGems: '+1,500 gems monthly',
     cancel: 'Cancel',
     secure: 'Secure payment',
+    chooseProvider: 'Choose a payment provider',
+    noProvider: 'No payment provider is configured yet.',
+    awaitingVerification: 'Rewards activate automatically after the provider confirms your payment.',
   },
 };
 
@@ -71,6 +84,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   language,
   onClose,
   onReward,
+  initialProductId,
 }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [status, setStatus] = useState<SubscriptionStatus | null>(null);
@@ -79,6 +93,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [redeeming, setRedeeming] = useState(false);
+  const providers: SponsorProvider[] = getSponsorProviders();
+  const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>(
+    () => providers.find((p) => p.enabled)?.id || 'pocketsflow'
+  );
+  const enabledProviders = providers.filter((p) => p.enabled);
 
   const lang = language === 'tr' ? 'tr' : 'en';
   const t = TEXT[lang];
@@ -103,7 +122,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     setBusyProduct(product.id);
     setNotice(null);
     try {
-      const result = await startCheckout(product.id);
+      const result = await startCheckout(product.id, selectedProvider);
       if (!result) {
         setNotice(t.redeemFail);
         return;
@@ -114,12 +133,15 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
         return;
       }
 
-      // Yönlendirme gerektiren sağlayıcı
+      // Pocketsflow / Shopier / Kelviq / Gumroad / Stripe yönlendirmesi
       if (result.url) {
-        // Dönüşte doğrulama için ürün ID'sini sakla
+        // Dönüşte doğrulama için ürün + sağlayıcı + oturum anahtarını sakla
         sessionStorage.setItem('magic_bloom_purchase_product', product.id);
-        sessionStorage.setItem('magic_bloom_purchase_provider', 'stripe');
-        window.location.href = result.url;
+        sessionStorage.setItem('magic_bloom_purchase_provider', result.provider || selectedProvider);
+        if (result.checkoutToken) {
+          sessionStorage.setItem('magic_bloom_checkout_ref', result.checkoutToken);
+        }
+        window.location.assign(result.url);
         return;
       }
 
@@ -140,9 +162,13 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     }
   };
 
-  const verifyAndReward = async (providerRef: string, product: Product) => {
+  const verifyAndReward = async (
+    providerRef: string,
+    product: Product,
+    provider = 'paddle'
+  ) => {
     const { verifyPurchase } = await import('../api/payments');
-    const res = await verifyPurchase(providerRef, product.id, 'paddle');
+    const res = await verifyPurchase(providerRef, product.id, provider);
     if (res?.ok) {
       onReward(res.gems ?? product.gems, res.coins ?? product.coins);
       const s = await fetchSubscriptionStatus();
@@ -226,6 +252,34 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             {notice}
           </p>
         )}
+
+        {/* Ödeme sağlayıcısı seçimi (Pocketsflow / Shopier / Kelviq / Gumroad) */}
+        <div className="mb-4">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-[#FDF4FF]/45">
+            {t.chooseProvider}
+          </p>
+          {enabledProviders.length > 0 ? (
+            <div className="grid grid-cols-2 gap-2">
+              {enabledProviders.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => { sounds.playTap(); setSelectedProvider(p.id); }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
+                    selectedProvider === p.id
+                      ? 'border-[#FFD700] bg-[#FFD700]/20 text-[#FFD700]'
+                      : 'border-white/15 bg-white/5 text-[#FDF4FF]/70 hover:border-[#FFD700]/50'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[#FDF4FF]/60">{t.noProvider}</p>
+          )}
+          <p className="mt-2 text-[10px] text-[#FDF4FF]/45">{t.awaitingVerification}</p>
+        </div>
 
         {loading ? (
           <div className="flex items-center justify-center py-8">

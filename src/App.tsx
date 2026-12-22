@@ -94,6 +94,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [showPremium, setShowPremium] = useState<boolean>(false);
+  const [premiumInitialProduct, setPremiumInitialProduct] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
 
   // Restore session on mount
@@ -123,17 +124,22 @@ export default function App() {
       .catch(() => {});
   }, [user]);
 
-  // Ödeme dönüşü: satın alımı doğrula ve ödülleri ver
+  // Ödeme dönüşü: yalnızca sağlayıcı doğrulamasıyla ödülleri ver
+  // (dönüş URL'si veya "success" parametresi kanıt değildir)
   useEffect(() => {
     const result = readCheckoutResult();
-    if (result.status !== 'success' || !result.sessionId) return;
+    const providerRef = result.sessionId || result.checkoutRef;
+    if (result.status !== 'success' || !providerRef) return;
 
-    // Ürün ID'sini session storage'dan al (checkout başlangıcında saklanır)
+    // Ürün/sağlayıcı bilgisini session storage'dan al (checkout başlangıcında saklanır)
     const productId = sessionStorage.getItem('magic_bloom_purchase_product');
+    const provider = result.provider || sessionStorage.getItem('magic_bloom_purchase_provider') || undefined;
     sessionStorage.removeItem('magic_bloom_purchase_product');
+    sessionStorage.removeItem('magic_bloom_purchase_provider');
+    sessionStorage.removeItem('magic_bloom_checkout_ref');
     if (!productId) return;
 
-    verifyPurchase(result.sessionId, productId, result.provider || undefined).then((res) => {
+    verifyPurchase(providerRef, productId, provider).then((res) => {
       if (res?.ok) {
         handleUpdateStats({
           gems: stats.gems + (res.gems ?? 0),
@@ -419,12 +425,13 @@ export default function App() {
           <ShopScreen
             stats={stats}
             onUpdateStats={handleUpdateStats}
-            onOpenPremium={() => {
+            onOpenPremium={(productId) => {
               if (!user) {
                 setAuthMode('signin');
                 setShowAuth(true);
                 return;
               }
+              setPremiumInitialProduct(productId ?? null);
               setShowPremium(true);
             }}
             isPlus={subscription?.tier === 'plus'}
@@ -530,7 +537,7 @@ export default function App() {
       {/* How to Play Spellbook Modal */}
       {showGuideModal && (
         <HowToPlayModal
-          language={stats.language}
+          stats={stats}
           onClose={() => setShowGuideModal(false)}
         />
       )}
@@ -540,7 +547,8 @@ export default function App() {
         <PremiumModal
           open={showPremium}
           language={stats.language}
-          onClose={() => setShowPremium(false)}
+          onClose={() => { setShowPremium(false); setPremiumInitialProduct(null); }}
+          initialProductId={premiumInitialProduct}
           onReward={(gems, coins) => {
             handleUpdateStats({
               gems: stats.gems + gems,

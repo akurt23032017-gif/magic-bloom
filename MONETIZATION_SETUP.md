@@ -20,7 +20,18 @@ VITE_RC_ENTITLEMENT_MAP={"magic_bloom_ad_free":"remove_ads","magic_bloom_plus_mo
 3. Play Console / App Store Connect'te SKU'ları oluştur: `gems_100`, `gems_350`, `gems_900`, `magic_bloom_ad_free`, `magic_bloom_plus_monthly`, `magic_bloom_plus_yearly`. Bunlar mevcut `src/functions/payments.ts` kataloğuyla aynı.
 4. RevenueCat entitlement'larını yukarıdaki map ile eşleştir. iOS'te In-App Purchase capability'sini aç.
 
+## Web ödemeleri: Pocketsflow / Shopier / Kelviq / Gumroad
+- `public/payment-providers.js`: 4 sağlayıcının sponsorluk ve ürün checkout URL'leri için tek yapılandırma. URL'si boş olan sağlayıcı otomatik gizlenir/devre dışı kalır (Shopier ürün linki bekleniyor).
+- `public/sponsor.html` + `public/sponsor.js` + `public/sponsor-agreement.html`: sözleşme onayı olmadan ödeme başlatılmaz; dijital onay `localStorage`'a yazılır, "ödendi" durumu yazılmaz.
+- `src/functions/payments.ts`:
+  - `POST /checkout` `{ productId, provider }` → `pending_checkouts` kaydı + gerçek sağlayıcı URL'sine yönlendirme (`checkout_ref` ile).
+  - `POST /webhook/:provider` → HMAC-SHA256 imza doğrulaması (`*_WEBHOOK_SECRET` zorunlu), idempotent işleme, yalnızca doğrulanmış ödemede `purchases`/`subscriptions` güncellenir.
+  - `POST /verify` → dönüş URL'si kanıt kabul edilmez; yalnızca webhook ile onaylanmış kayıt veya Google Play receipt doğrulanır.
+  - `GET /providers` → hangi sağlayıcı/ürünlerin yapılandırıldığını döner.
+- Neon Function env: `<PROVIDER>_URL_<PRODUCT_ID>` (ör. `POCKETSFLOW_URL_PLUS_MONTHLY`) ve `<PROVIDER>_WEBHOOK_SECRET`.
+- `src/components/PremiumModal.tsx` ve `src/components/ShopScreen.tsx`: web'de 4 sağlayıcıdan seçimle gerçek ödeme; native'de RevenueCat korunur. Ürün kataloğu (`gems_small/medium/large`, `plus_monthly/yearly`) iki tarafta eşitlendi.
+
 ## Doğrulama
 - `npm run build` başarılı.
-- `npm run lint` şu an senin `src/functions/payments.ts:483` (`clientEmail` / `OAuth2ClientOptions`) hatasında takılıyor — benim değişikliklerimden değil, güvenlik aşamasında birlikte düzelteceğiz.
+- `npm run lint` (`tsc --noEmit`) temiz geçiyor: Google Play doğrulaması eksik `google-auth-library` yerine `jose` ile yapıldı, `HowToPlayModal` prop hatası ve `require` kullanımı düzeltildi.
 - Android Gradle derlemesi bu makinede Gradle distribution indirmesi zaman aşımına uğradığı için doğrulanamadı; kod tarafı `cap sync android` ile sorunsuz senkronlandı.

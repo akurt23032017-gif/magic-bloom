@@ -1,4 +1,5 @@
 import { getAuthToken } from './auth';
+import type { PaymentProviderId } from '../config/paymentProviders';
 
 /**
  * Ödeme istemcisi - sağlayıcıdan bağımsız.
@@ -38,10 +39,12 @@ export interface SubscriptionStatus {
 }
 
 export interface CheckoutResult {
-  mode: "paddle" | "stripe" | "manual";
+  mode: "redirect" | "paddle" | "stripe" | "manual";
+  provider?: PaymentProviderId | "paddle" | "stripe" | "manual";
   url?: string;
   sessionId?: string;
   transactionId?: string;
+  checkoutToken?: string;
   purchaseId?: number;
   product: Product;
   message?: string;
@@ -86,14 +89,17 @@ export async function fetchSubscriptionStatus(): Promise<SubscriptionStatus | nu
  * - stripe/paddle: yönlendirme URL'si döner, tarayıcı oraya gider
  * - manual: ödeme talebi oluşturulur, admin onayı beklenir
  */
-export async function startCheckout(productId: string): Promise<CheckoutResult | null> {
+export async function startCheckout(
+  productId: string,
+  provider?: PaymentProviderId
+): Promise<CheckoutResult | null> {
   try {
     const headers = await authHeaders();
     if (!headers) throw new Error('401: Ödeme için giriş yapmalısın');
     const res = await fetch(`${PAYMENTS_API_BASE}/checkout`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ productId }),
+      body: JSON.stringify({ productId, provider }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -113,7 +119,7 @@ export async function verifyPurchase(
   providerRef: string,
   productId: string,
   provider?: string
-): Promise<{ ok: boolean; gems?: number; coins?: number; tier?: string } | null> {
+): Promise<{ ok: boolean; gems?: number; coins?: number; tier?: string; error?: string; alreadyProcessed?: boolean } | null> {
   try {
     const headers = await authHeaders();
     if (!headers) return null;
@@ -158,19 +164,29 @@ export function readCheckoutResult(): {
   status: 'success' | 'cancel' | null;
   sessionId: string | null;
   provider: string | null;
+  checkoutRef: string | null;
 } {
   const params = new URLSearchParams(window.location.search);
   const purchase = params.get('purchase');
   const provider = params.get('provider');
-  const session = params.get('session_id') || params.get('tx_id') || params.get('transaction_id');
+  const checkoutRef = params.get('checkout_ref');
+  const session =
+    params.get('session_id') ||
+    params.get('tx_id') ||
+    params.get('transaction_id') ||
+    params.get('payment_id') ||
+    params.get('order_id');
 
   // URL'den parametreleri temizle
-  if (purchase || session) {
+  if (purchase || session || checkoutRef) {
     params.delete('purchase');
     params.delete('session_id');
     params.delete('tx_id');
     params.delete('transaction_id');
+    params.delete('payment_id');
+    params.delete('order_id');
     params.delete('provider');
+    params.delete('checkout_ref');
     const qs = params.toString();
     window.history.replaceState(
       {},
@@ -183,5 +199,6 @@ export function readCheckoutResult(): {
     status: purchase === 'success' ? 'success' : purchase === 'cancel' ? 'cancel' : null,
     sessionId: session,
     provider,
+    checkoutRef,
   };
 }
