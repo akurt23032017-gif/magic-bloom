@@ -197,8 +197,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="text-[11px] text-white/70 leading-relaxed">
               {stats.language === 'tr'
-                ? 'Oyun reklamsızdır; sponsorluk ve ödeme kapalıdır. Sahte ödeme veya "ödendi" durumu yoktur.'
-                : 'The game is ad-free; sponsorship and payments are closed. No fake payment or "paid" state exists.'}
+                ? 'Oyun reklamsızdır; sponsorluk ve ödeme Pocketsflow, Shopier, Kelviq, Gumroad üzerinden alınır. Sahte ödeme veya "ödendi" durumu yoktur.'
+                : 'The game is ad-free; sponsorship and payments are handled by Pocketsflow, Shopier, Kelviq and Gumroad. No fake payment or "paid" state exists.'}
             </p>
             <a href="/sponsor-agreement.html" target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-bold text-[#fbbf24] underline">
               {stats.language === 'tr' ? 'Tam sözleşmeyi oku →' : 'Read full agreement →'}

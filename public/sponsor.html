@@ -1,4 +1,4 @@
-﻿﻿<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
@@ -22,22 +22,23 @@ p{color:var(--muted);font-size:.92rem}
 @media(max-width:600px){.providers{grid-template-columns:1fr}}
 .pay{width:100%;padding:15px;border:1px solid #D4AF37;border-radius:12px;background:#18130B;color:var(--gold2);font-size:.95rem;font-weight:700;cursor:pointer}
 .pay:disabled{background:#3a3327;color:#8a7f68;border-color:#5a5240;cursor:not-allowed}
+.pay[hidden]{display:none}
 .pay.primary{background:linear-gradient(90deg,var(--gold),var(--gold2));color:#1A1408}
 .status{margin-top:12px;font-size:.85rem;color:var(--gold2);min-height:1.2em}
 .note{font-size:.8rem;color:var(--muted);margin-top:16px}
-a{color:var(--gold2)}
+.note a,.card a{color:var(--gold2)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>🤝 Etik Sponsorluk — Magic Bloom</h1>
-  <p class="sub">Sözleşmeyi okuyun, onay kutusunu işaretleyin, sonra ödeme sağlayıcısını seçin. Ödeme gerçek sağlayıcı üzerinden alınır.</p>
+  <p class="sub">Sözleşmeyi okuyun, onay kutusunu işaretleyin, sonra ödeme sağlayıcısını seçin. Ödeme gerçek sağlayıcı üzerinden alınır; bu sayfa ödeme onayı vermez.</p>
 
   <div class="card" id="agreement">
     <h2>1. Taraflar</h2><p>Sponsor, uygulama içinden destek veren gerçek veya tüzel kişidir. Platformu ISRA TRADING AGENCY LTD (Şirket No 16604664, 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom) işletir. İletişim: info@israagency.com. VAT uygulanmaz.</p>
     <h2>2. Sözleşmenin konusu</h2><p>Sponsorluk, ücretsiz hizmetin sürdürülebilirliğine gönüllü mali destektir. Reklam satın alımı değildir; doğum haritası, fal veya kişisel davranış hedeflemesi amacı taşımaz.</p>
     <h2>3. Tutar</h2><p>Sponsorluk tutarı gönüllüdür; ödeme sayfasında gösterilen tutar üzerinden yapılır. Kategori tutara göre belirlenir; münhasırlık yalnızca yazılı Özel anlaşmayla verilir.</p>
-    <h2>4. Ödeme</h2><p>Ödeme gerçek ödeme sağlayıcısı (Pocketsflow veya Kelviq) üzerinden alınır; kart bilgileri platform sunucularında saklanmaz. “Ödendi” durumu yalnızca sağlayıcı onayıyla işaretlenir. VAT uygulanmaz.</p>
+    <h2>4. Ödeme</h2><p>Ödeme gerçek ödeme sağlayıcısı (Pocketsflow, Shopier, Kelviq veya Gumroad) üzerinden alınır; kart bilgileri platform sunucularında saklanmaz. “Ödendi” durumu yalnızca sağlayıcının doğrulanmış bildirimiyle işaretlenir; dönüş sayfası kanıt değildir. VAT uygulanmaz.</p>
     <h2>5. Sponsorun hakları</h2><p>Şeffaflık raporu, güncelleme bildirimleri ve öncelikli destek.</p>
     <h2>6. Sponsorun yükümlülükleri</h2><p>Doğru ve güncel iletişim/vergi bilgisi vermek, ödemeyi zamanında yapmak, 18+ veya tüzel kişi adına yetkili olmak.</p>
     <h2>7. Platformun yükümlülükleri</h2><p>Desteklerin kullanımını şeffaf raporlamak; reklam göstermemek; sponsor verilerini kişisel veri hedeflemesinde kullanmamak; üçüncü taraflarla paylaşmamak.</p>
@@ -55,14 +56,15 @@ a{color:var(--gold2)}
   </label>
 
   <div class="providers">
-    <button class="pay primary" id="pay-pf" disabled>Pocketsflow ile öde</button>
-    <button class="pay" id="pay-kelviq" disabled>Kelviq ile öde</button>
-    <button class="pay" id="pay-gumroad" disabled>Gumroad ile Ã¶de</button>
+    <button class="pay primary" id="pay-pf" data-provider="pocketsflow" disabled>Pocketsflow ile öde</button>
+    <button class="pay" id="pay-shopier" data-provider="shopier" disabled>Shopier ile öde</button>
+    <button class="pay" id="pay-kelviq" data-provider="kelviq" disabled>Kelviq ile öde</button>
+    <button class="pay" id="pay-gumroad" data-provider="gumroad" disabled>Gumroad ile öde</button>
   </div>
-  <div class="status" id="status"></div>
-  <p class="note">Tam metin: <a href="https://www.arcaniaai.com/sponsor-agreement">Etik Sponsorluk Sözleşmesi v1.0</a></p>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <p class="note">Tam metin: <a href="/sponsor-agreement.html">Etik Sponsorluk Sözleşmesi v1.1</a> · Oyuna dön: <a href="/">Magic Bloom</a></p>
 </div>
+<script src="/payment-providers.js"></script>
 <script src="/sponsor.js"></script>
 </body>
 </html>
-
