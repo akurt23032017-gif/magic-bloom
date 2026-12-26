@@ -4,6 +4,9 @@
  * Ürünler Pocketsflow / Shopier / Kelviq / Gumroad panellerinde oluşturulmuştur.
  */
 window.MAGIC_BLOOM_PAYMENT_CONFIG = {
+  canonicalUrl: 'https://magicbloom.arcaniaai.com',
+  legalAgreementUrl: 'https://legal.israagency.com/sponsor-agreement.html',
+  webhookBaseUrl: 'https://pay.israagency.com',
   agreementVersion: '1.1',
   agreementUrl: '/sponsor-agreement.html',
   sponsorUrl: '/sponsor.html',
